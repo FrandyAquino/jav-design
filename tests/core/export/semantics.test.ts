@@ -85,3 +85,65 @@ test("el esquema rechaza etiquetas fuera de la lista y alt demasiado largo no am
   assert.throws(() => set(doc, "title", { semantic: "button" }));
   assert.throws(() => set(doc, "box", { role: "button" }));
 });
+
+// Raíces de componentes (U12): mismas reglas que cualquier capa en funciones simples, con props y conjuntos de variantes.
+import { transformSync } from "esbuild";
+import { variantsFixture } from "../../../scripts/check-react-export.ts";
+import { locate } from "../../../src/core/model/tree.ts";
+
+const fnBody = (tsx: string, name: string) => {
+  const start = tsx.indexOf(`export function ${name}(`);
+  assert.ok(start >= 0, `falta la función ${name}`);
+  return tsx.slice(start, tsx.indexOf("\n}\n", start) + 2);
+};
+const patch = (doc: JavDocument, id: string, props: Partial<JavNode>) => Object.assign(locate(doc, id)!.node, props);
+
+test("raíz de componente: encabezado, región y alt explícitos en funciones simples, con props y variantes", () => {
+  const doc = variantsFixture();
+  patch(doc, "tag", { semantic: "h3" });
+  patch(doc, "card", { semantic: "article" });
+  for (const v of locate(doc, "btn-set")!.node.children ?? []) v.semantic = "nav";
+  const tsx = exportReact(doc, "screen").tsx;
+  assert.match(fnBody(tsx, "Etiqueta"), /return \(\n\s+<div role="heading" aria-level="3" className=/);
+  assert.match(fnBody(tsx, "Tarjeta"), /<article className=[^]*<\/article>/);
+  const boton = fnBody(tsx, "Boton");
+  assert.equal(boton.match(/<nav className=/g)?.length, 5, "cada variante abre con <nav>");
+  assert.equal(boton.match(/<\/nav>/g)?.length, 5);
+  assert.doesNotMatch(boton, /^\s+<div className=\{`/m);
+  transformSync(tsx, { loader: "tsx" });
+});
+
+test("raíz de componente: alt describe o decora, y un enlace tiene prioridad", () => {
+  const doc = variantsFixture();
+  patch(doc, "tag", { alt: "Insignia beta", semantic: "nav" });
+  patch(doc, "card", { alt: "" });
+  let tsx = exportReact(doc, "screen").tsx;
+  assert.match(fnBody(tsx, "Etiqueta"), /<div role="img" aria-label="Insignia beta" className=/);
+  assert.match(fnBody(tsx, "Tarjeta"), /<div aria-hidden="true" className=/);
+  patch(doc, "tag", { href: "https://example.com/beta" });
+  tsx = exportReact(doc, "screen").tsx;
+  assert.match(fnBody(tsx, "Etiqueta"), /<a href="https:\/\/example.com\/beta" target="_blank" rel="noopener noreferrer" className=/);
+  assert.doesNotMatch(fnBody(tsx, "Etiqueta"), /role="img"|<nav/);
+  transformSync(tsx, { loader: "tsx" });
+});
+
+test("sin campos, la raíz de componente sigue siendo un <div> y ningún nombre se vuelve etiqueta accesible", () => {
+  const doc = variantsFixture();
+  patch(doc, "tag-text", { name: "Navegación principal" });
+  patch(doc, "card-title", { name: "Botón comprar" });
+  const tsx = exportReact(doc, "screen").tsx;
+  assert.match(fnBody(tsx, "Etiqueta"), /return \(\n\s+<div className=/);
+  assert.doesNotMatch(tsx, /<nav|<button|role="button"|role="img"|aria-label="(Navegación principal|Botón comprar|Botón)"/);
+});
+
+test("imagen sin alt: ningún nombre de capa como alternativa en HTML, React ni modo capas; alt vacío sigue siendo decorativa", () => {
+  const img = (extra: Partial<JavNode>): JavNode => ({ id: "pic", type: "image", name: "Retrato de Ana", width: 40, height: 40, src: "https://example.com/a.png", ...extra });
+  for (const extra of [{}, { opacity: 0.5, fill: "#ff000080" }] as Partial<JavNode>[]) {
+    const doc = docWith([{ id: "screen", type: "frame", width: 100, height: 100, children: [img(extra)] }]);
+    for (const out of [exportHtml(doc), exportReact(doc, "screen").tsx]) {
+      assert.doesNotMatch(out, /(alt|aria-label)="Retrato|role="img"/);
+    }
+    const decorative = docWith([{ id: "screen", type: "frame", width: 100, height: 100, children: [img({ ...extra, alt: "" })] }]);
+    assert.match(exportReact(decorative, "screen").tsx, /alt=""|aria-hidden="true"/);
+  }
+});

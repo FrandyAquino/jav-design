@@ -5,7 +5,7 @@ import { Section, Segmented, SelectInput, TextInput } from "../../ui/fields.tsx"
 import { altPatch, MAX_ALT, NONE, semanticOptions, semanticPatch, semanticsState, type AltMode, type SemanticChoice } from "./semanticsModel.ts";
 
 const ALT_OPTIONS: { value: AltMode; label: string; title: string }[] = [
-  { value: "unset", label: "Sin definir", title: "Sin campo alt: HTML la trata como contenedor; React usa el nombre de la capa (compatibilidad)" },
+  { value: "unset", label: "Sin definir", title: "Sin alt: HTML y React no le dan nombre accesible ni usan el nombre de la capa" },
   { value: "described", label: "Descrita", title: "Describe la imagen para lectores de pantalla" },
   { value: "decorative", label: "Decorativa", title: "Se oculta a los lectores de pantalla" },
 ];

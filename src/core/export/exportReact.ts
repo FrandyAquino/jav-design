@@ -1043,6 +1043,22 @@ class Generator {
     return sem.tag === "div" && !sem.attrs.length ? null : sem;
   }
 
+  /**
+   * `alt` de `<img>` (U12): solo el explícito. Vacío = decorativa (`alt=""`); sin definir no se inventa nada:
+   * no hay atributo (el inspector lo avisa), igual que el HTML estático no le da nombre. Nunca el nombre de la capa.
+   */
+  imgAlt(node: JavNode): string {
+    return node.alt === undefined ? "" : ` ${this.at("alt", node.alt)}`;
+  }
+
+  /** Raíz de un componente: mismo orden enlace > alt > etiqueta que cualquier capa y que el HTML (U12). */
+  rootTag(comp: JavNode): { tag: string; attrs: string } {
+    const link = linkOf(comp);
+    const sem = staticSemantics(comp, link);
+    const href = link ? ` ${this.at("href", link)}${isExternalHref(link) ? EXTERNAL_LINK_ATTRS : ""}` : "";
+    return { tag: sem.tag, attrs: href + this.semAttrs(sem) };
+  }
+
   semAttrs(sem: ExportSemantics | null): string {
     return sem ? sem.attrs.map(([k, v]) => ` ${this.at(k, v)}`).join("") : "";
   }
@@ -1293,10 +1309,10 @@ class Generator {
       // En modo capas la imagen es una capa más (un `<img>` no puede tener hijos).
       if (layers.length) {
         const imgClasses = classes.filter((cl) => !cl.startsWith("object-"));
-        return `${indent}<div role="img" ${this.at("aria-label", node.alt ?? node.name ?? "")} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
+        return `${indent}<div${this.semAttrs(this.semantics(node))} ${this.cls(imgClasses)}${style}${mark.attrs}>\n${layers.join("\n")}\n${indent}</div>`;
       }
       if (isValidCrop(node.crop)) return this.croppedImage(node, node.crop, classes, style, indent, own, mark.attrs);
-      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
+      return `${indent}<img ${this.at("src", safeSrc(this.doc, node.src, own) ?? "")}${this.imgAlt(node)} ${this.cls(classes)}${style}${mark.attrs}${this.end("img")}`;
     }
     const sem = link ? null : this.semantics(node);
     const tag = link ? "a" : sem?.tag ?? "div";
@@ -1329,7 +1345,7 @@ class Generator {
     // `absolute` (frame libre) ya es bloque contenedor; `relative` junto a `absolute` ganaría en Tailwind v4.
     if (!boxClasses.includes("absolute") && !boxClasses.includes("relative")) boxClasses.push("relative");
     boxClasses.push("overflow-hidden");
-    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")} ${this.at("alt", node.alt ?? node.name ?? "")} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
+    const img = `${indent}  <img ${this.at("src", safeSrc(this.doc, node.src, modes) ?? "")}${this.imgAlt(node)} ${this.cls(["absolute max-w-none"])}${this.st(imgStyle)}${this.end("img")}`;
     return `${indent}<div ${this.cls(boxClasses)}${style}${attrs}>\n${img}\n${indent}</div>`;
   }
 
@@ -1466,8 +1482,9 @@ class Generator {
     const slotNames = [...spec.slotProps.values()];
     const sig = [...params.map((p) => `${p.prop} = ${p.def}`), ...slotNames, `className = ${JSON.stringify(defaults.join(" "))}`].join(", ");
     const types = [...params.map((p) => `${p.prop}?: string`), ...slotNames.map((s) => `${s}?: ReactNode`), "className?: string"].join("; ");
-    const open = `<div className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
-    const body = inner ? `    ${open}\n${inner}\n    </div>` : `    <div className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
+    const root = this.rootTag(comp);
+    const open = `<${root.tag}${root.attrs} className={\`${rootClass} \${className}\`}${style}${mark.attrs}>`;
+    const body = inner ? `    ${open}\n${inner}\n    </${root.tag}>` : `    <${root.tag}${root.attrs} className={\`${rootClass} \${className}\`}${style}${mark.attrs} />`;
     return `export function ${spec.fn}({ ${sig} }: { ${types} }) {\n  return (\n${body}\n  );\n}`;
   }
 
@@ -1594,8 +1611,9 @@ class Generator {
       ...(comp.children ?? []).map((k) => this.node(k, comp.layout ?? "none", "      ", textBinding, compModes, compModes, false, false, groupRoot)),
     ].join("\n");
     const cls = inSet ? `\${className ?? ${JSON.stringify(defaults.join(" "))}}` : "\${className}";
-    const open = `<div className={\`${rootClass} ${cls}\`}${style}${mark.attrs}`;
-    const body = inner ? `    ${open}>\n${inner}\n    </div>` : `    ${open} />`;
+    const root = this.rootTag(comp);
+    const open = `<${root.tag}${root.attrs} className={\`${rootClass} ${cls}\`}${style}${mark.attrs}`;
+    const body = inner ? `    ${open}>\n${inner}\n    </${root.tag}>` : `    ${open} />`;
     return { body, defaults };
   }
 

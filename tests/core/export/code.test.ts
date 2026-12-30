@@ -146,7 +146,9 @@ test("html-tailwind: fragmento con class=, sin funciones de componente, iconos d
   // La instancia se expande en línea, con el texto de su override.
   assert.match(out.code, /<div class="[^"]*bg-jav-violet[^"]*"[^>]*>\n\s*<p class="[^"]*">Uno<\/p>/);
   assert.match(out.code, /<i data-lucide="arrow-right" style="width:100%;height:100%"><\/i>/);
-  assert.match(out.code, /<img src="data:image\/png;base64,[^"]+" alt="Foto héroe" class="[^"]*object-cover[^"]*">/);
+  // U12: sin `alt` explícito, ningún atributo inventado a partir del nombre «Foto héroe».
+  assert.match(out.code, /<img src="data:image\/png;base64,[^"]+" class="[^"]*object-cover[^"]*">/);
+  assert.doesNotMatch(out.code, /Foto héroe"|alt=/);
   assert.doesNotMatch(out.code, /\/>/);
   assert.match(out.css ?? "", /@theme \{/);
   assert.equal(out.filename, "Inicio.html");

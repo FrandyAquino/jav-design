@@ -31,3 +31,11 @@ test("prioridades honestas: enlace gana, alt gana a etiqueta, frame imagen ocult
 test("nunca usa el nombre: una capa llamada «Botón» o «Nav» no recibe avisos ni semántica", () => {
   assert.deepEqual(semanticIssues(frame({ name: "Botón comprar" }), [frame({ name: "Nav" })]), []);
 });
+
+test("imagen sin alt: se avisa sin inventar descripción; decorativa o descrita no avisan", () => {
+  const img = (extra: Partial<JavNode>): JavNode => ({ id: "i", type: "image", name: "Retrato de Ana", ...extra });
+  assert.match(semanticIssues(img({}), []).join(), /Sin texto alternativo/);
+  assert.deepEqual(semanticIssues(img({ alt: "" }), []), []);
+  assert.deepEqual(semanticIssues(img({ alt: "Ana sonríe" }), []), []);
+  assert.doesNotMatch(semanticIssues(img({}), []).join(), /Retrato/);
+});

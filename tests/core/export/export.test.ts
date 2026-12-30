@@ -642,8 +642,10 @@ test("012 · modo capas (imagen < 100 %): div aria-hidden primeros hijos en HTML
   assert.match(lines[at], /\bisolate\b/);
   assert.match(lines[at + 1], /<div aria-hidden className="pointer-events-none absolute inset-0 -z-10 rounded-\[inherit\]" style=\{\{"background":"linear-gradient\(#ffffff, #ffffff\)"\}\} \/>/);
   assert.match(lines[at + 2], /style=\{\{"background":"url\(\\"data:image\/png[^}]*","opacity":0\.5,"mixBlendMode":"overlay"\}\} \/>/);
-  // Una imagen con capas no puede ser <img> (no tiene hijos): div con role="img".
-  assert.match(tsx, /<div role="img" aria-label="" className="[^"]*\bisolate\b[^"]*">/);
+  // Una imagen con capas no puede ser <img> (no tiene hijos): div sin rol ni nombre inventado cuando no hay `alt` (U12),
+  // igual que el HTML estático; su nombre de capa nunca se convierte en etiqueta accesible.
+  assert.match(tsx, /<div className="[^"]*\bisolate\b[^"]*">/);
+  assert.doesNotMatch(tsx, /role="img"|aria-label=/);
   for (const cls of tsx.matchAll(/className="([^"]*)"/g)) assert.doesNotMatch(cls[1], /url|data:/);
   transformSync(tsx, { loader: "tsx" });
 });
