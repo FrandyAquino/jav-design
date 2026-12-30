@@ -116,12 +116,12 @@ function acquireLock(lock: string, pid: number, alive: (pid: number) => boolean)
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       const s = lstatSync(lock);
-      if (s.isSymbolicLink() || !s.isDirectory()) throw new Error(`El candado ${lock} no es válido. No se toca.`);
+      if (s.isSymbolicLink() || !s.isDirectory()) throw new Error(`El candado ${lock} no es válido. No se toca.`, { cause: error });
       let owner = NaN;
       try { owner = Number(readFileSync(join(lock, "owner"), "utf8")); } catch { /* sin dueño legible */ }
-      if (Number.isInteger(owner) && owner > 0 && alive(owner)) throw new Error(`Otra instalación (PID ${owner}) está en curso para ${basename(lock)}.`);
+      if (Number.isInteger(owner) && owner > 0 && alive(owner)) throw new Error(`Otra instalación (PID ${owner}) está en curso para ${basename(lock)}.`, { cause: error });
       // Sin dueño legible: solo se recupera si el candado tiene más de un minuto (pudo crearse justo ahora).
-      if (!Number.isInteger(owner) && Date.now() - s.mtimeMs < 60_000) throw new Error(`Otra instalación está empezando para ${basename(lock)}.`);
+      if (!Number.isInteger(owner) && Date.now() - s.mtimeMs < 60_000) throw new Error(`Otra instalación está empezando para ${basename(lock)}.`, { cause: error });
       rmSync(lock, { recursive: true, force: true });
     }
   }
