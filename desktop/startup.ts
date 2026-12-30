@@ -10,6 +10,40 @@ export interface DesktopStartup {
   rendererId: string;
   phase: "starting" | "server-ready" | "renderer-loaded" | "failed" | "second-instance";
   error?: string;
+  /** Últimas líneas del registro del servidor cuando el arranque falla (acotadas por `logTail`). */
+  serverLog?: string;
+}
+
+/** Plazo para que el servidor hijo responda en `/api/health`. Con el equipo muy cargado, `tsx` o un disco lento pasan de 12 s. */
+export const SERVER_START_TIMEOUT_MS = 30_000;
+
+/** Lo que se vio del puerto al agotarse el plazo (`health` de `desktop/main.ts`). */
+export type PortState = "ours" | "jav" | "other" | "none";
+
+/** Motivo concreto de un arranque fallido del servidor, para el diálogo y `desktop-startup.json`. */
+export function serverStartFailure(f: {
+  productName: string; port: number; timeoutMs: number;
+  exit?: { code: number | null; signal: string | null } | null;
+  portState: PortState; logHint?: string;
+}): string {
+  const head = `no se pudo iniciar el servidor de ${f.productName} en el puerto ${f.port}`;
+  const hint = f.logHint ? ` Registro: ${f.logHint}.` : "";
+  if (f.exit) {
+    const how = f.exit.signal ? `por la señal ${f.exit.signal}` : `con código ${f.exit.code ?? "desconocido"}`;
+    return `${head}: el proceso terminó ${how} antes de responder.${hint}`;
+  }
+  const secs = Math.round(f.timeoutMs / 1000);
+  const why = f.portState === "other" ? "el puerto lo ocupa otro programa"
+    : f.portState === "jav" ? "en el puerto responde otra instancia de Jav Design"
+    : f.portState === "ours" ? "respondió justo al agotarse el plazo"
+    : "el proceso sigue vivo pero no responde (arranque lento o bloqueado; ¿equipo muy cargado?)";
+  return `${head}: sin respuesta tras ${secs} s; ${why}.${hint}`;
+}
+
+/** Cola de un registro: últimas `maxLines` líneas no vacías, como mucho `maxChars` caracteres (se corta por el principio). */
+export function logTail(text: string, maxLines = 20, maxChars = 4000): string {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== "").slice(-maxLines).join("\n");
+  return lines.length > maxChars ? lines.slice(lines.length - maxChars) : lines;
 }
 
 export type StartupStatus = "ready" | "launch-timeout" | "server-ready-editor-not-connected" | "identity-mismatch" | "launch-failed";

@@ -10,7 +10,7 @@
  */
 import { spawn, execFile, type ChildProcess, type StdioOptions } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, constants, openSync, writeFileSync, renameSync, watch as watchFile } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync, writeFileSync, renameSync, watch as watchFile } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
@@ -36,7 +36,7 @@ import { MCP_CLIENT_NAMES } from "../src/core/agents/mcpConnections.ts";
 import { attachMcpBridge, packagedMcpBundle } from "./mcpBridge.ts";
 import { aboutVersion, nightlyTitle, protectedFolders, CHANNEL_PORTS, channelIdentity, channelPaths, isDesktopChannel } from "./channel.ts";
 import { attachDocumentFileBridge } from "./documentFileBridge.ts";
-import type { DesktopStartup } from "./startup.ts";
+import { logTail, SERVER_START_TIMEOUT_MS, serverStartFailure, type DesktopStartup, type PortState } from "./startup.ts";
 import { menuTemplate } from "./menu.ts";
 import { classifyUrl, isAllowedDownload, safeDownloadName, snapshotUrl } from "./navigation.ts";
 import { allowPermissionCheck, allowPermissionRequest } from "./permissions.ts";
@@ -97,8 +97,11 @@ let rendererLoaded = false;
 const startupFile = process.env.JAV_STARTUP_REPORT && isAbsolute(process.env.JAV_STARTUP_REPORT)
   ? process.env.JAV_STARTUP_REPORT : join(app.getPath("userData"), "desktop-startup.json");
 function reportStartup(phase: DesktopStartup["phase"], error?: string) {
+  // Con un fallo se guarda también la cola de lo que escribió el servidor en este arranque: el motivo real suele estar ahí.
+  const tail = phase === "failed" ? logTail(serverOutput()) : "";
   const report: DesktopStartup = { buildId: JAV_BUILD_ID, instance: instanceId, desktopPid: process.pid, rendererId,
-    serverPid: server?.pid ?? null, port, executable: process.execPath, rendererLoaded, phase, ...(error ? { error } : {}) };
+    serverPid: server?.pid ?? null, port, executable: process.execPath, rendererLoaded, phase, ...(error ? { error } : {}),
+    ...(tail ? { serverLog: tail } : {}) };
   try {
     const temporary = `${startupFile}.${process.pid}.tmp`;
     writeFileSync(temporary, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
@@ -151,7 +154,11 @@ async function seedDocuments() {
 
 // ── Servidor ─────────────────────────────────────────────────────────
 
-async function health(p: number): Promise<"ours" | "jav" | "other" | "none"> {
+/** Salida del servidor de este arranque (desarrollo: copia acotada de stdout/stderr; empaquetada: lo añadido a `server.log`). */
+let serverOutput: () => string = () => "";
+const SERVER_OUTPUT_MAX = 16_000;
+
+async function health(p: number): Promise<PortState> {
   try {
     const res = await fetch(`http://127.0.0.1:${p}/api/health`, { signal: AbortSignal.timeout(800) });
     const body = (await res.json().catch(() => null)) as { app?: string; instance?: string } | null;
@@ -209,11 +216,17 @@ async function startServer() {
     // servidor la quita de su entorno para que no la hereden agentes, Chrome ni plugins.
   });
   const log = dev ? undefined : serverLog();
+  if (log !== undefined) {
+    // Solo lo escrito desde aquí: `server.log` acumula arranques anteriores. Se relee por ruta (el descriptor se cierra tras `spawn`).
+    const from = fstatSync(log).size, path = serverLogPath();
+    serverOutput = () => readFrom(path, from, 64 * 1024);
+  }
   // Windows no tiene SIGTERM (matar = TerminateProcess, sin guardar): se pide el cierre por un canal IPC. macOS y
   // Linux empaquetados también lo abren para pasar el PATH de la shell cuando llega (`sendShellPath`).
   // Spec 066 · F4-T5: ahora siempre (también en desarrollo y en macOS/Linux sin empaquetar), además, para entregar el
   // token del puente de la vista de captura (D13). Sin canal no hay puente: el servidor solo lo crea con `process.send`.
-  const stdio: StdioOptions = dev ? ["inherit", "inherit", "inherit", "ipc"] : ["ignore", log!, log!, "ipc"];
+  // Desarrollo: la salida sigue llegando a la terminal y además se guarda una copia acotada para el diagnóstico.
+  const stdio: StdioOptions = dev ? ["inherit", "pipe", "pipe", "ipc"] : ["ignore", log!, log!, "ipc"];
   const group = { detached: platform !== "win32", windowsHide: true };
   try {
     server = dev
@@ -224,23 +237,41 @@ async function startServer() {
     if (log !== undefined) closeSync(log);
   }
   const child = server;
+  if (dev) {
+    let buffered = "";
+    const keep = (chunk: Buffer, out: NodeJS.WriteStream) => {
+      out.write(chunk);
+      buffered = (buffered + chunk.toString("utf8")).slice(-SERVER_OUTPUT_MAX);
+    };
+    child.stdout?.on("data", (c: Buffer) => keep(c, process.stdout));
+    child.stderr?.on("data", (c: Buffer) => keep(c, process.stderr));
+    serverOutput = () => buffered;
+  }
   attachDocumentFileBridge(child, docsDir, shell, () => server === child && !quitting);
   let failure: Error | undefined;
+  let exit: { code: number | null; signal: string | null } | null = null;
+  const logHint = dev ? "la terminal de npm run desktop:dev" : serverLogPath();
   child.on("error", (err) => { failure = err; });
-  child.on("exit", (code) => {
-    failure = new Error(`el servidor terminó con código ${code}`);
+  child.on("exit", (code, signal) => {
+    exit = { code, signal };
+    failure = new Error(serverReady
+      ? `el servidor terminó ${signal ? `por la señal ${signal}` : `con código ${code}`}`
+      : serverStartFailure({ productName: identity.productName, port, timeoutMs: SERVER_START_TIMEOUT_MS, exit, portState: "none", logHint }));
     if (server === child) server = null;
     if (!quitting) reportStartup("failed", failure.message);
     if (!quitting && serverReady) dialog.showErrorBox(identity.productName, `El servidor de ${identity.productName} se detuvo (código ${code}). Cierra y vuelve a abrir la app.`);
   });
 
-  const deadline = Date.now() + 12_000;
+  const deadline = Date.now() + SERVER_START_TIMEOUT_MS;
+  let portState: PortState = "none";
   while (Date.now() < deadline) {
     if (failure) throw failure;
-    if ((await health(port)) === "ours") return;
+    portState = await health(port);
+    if (portState === "ours") return;
     await new Promise((r) => setTimeout(r, 50));
   }
-  throw new Error(`no se pudo iniciar el servidor de ${identity.productName} en el puerto ${port}`);
+  if (failure) throw failure;
+  throw new Error(serverStartFailure({ productName: identity.productName, port, timeoutMs: SERVER_START_TIMEOUT_MS, exit, portState, logHint }));
 }
 
 /**
@@ -334,7 +365,29 @@ function startCaptureBridge() {
 
 /** Registro del servidor en la app empaquetada: `server.log` en `userData` (macOS ~/Library/Application Support/<nombre del canal>, Windows %APPDATA%\\<nombre>, Linux ~/.config/<nombre>). */
 function serverLog(): number {
-  return openSync(join(app.getPath("userData"), "server.log"), "a");
+  return openSync(serverLogPath(), "a");
+}
+
+function serverLogPath(): string {
+  return join(app.getPath("userData"), "server.log");
+}
+
+/** Lo escrito en `path` desde el byte `from`, como mucho los últimos `max` bytes. Sin archivo, vacío. */
+function readFrom(path: string, from: number, max: number): string {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, "r");
+    const size = fstatSync(fd).size;
+    const start = Math.max(from, size - max);
+    if (size <= start) return "";
+    const buf = Buffer.alloc(size - start);
+    const n = readSync(fd, buf, 0, buf.length, start);
+    return buf.subarray(0, n).toString("utf8");
+  } catch {
+    return "";
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
 }
 
 async function rpc<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
