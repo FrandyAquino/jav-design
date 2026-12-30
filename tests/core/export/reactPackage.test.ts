@@ -235,6 +235,30 @@ test("package: variant sets, overrides and aliased mode variables deliver exactl
   assert.deepEqual(pkg.manifest.assets.missing, []);
 });
 
+test("package: text, names or other properties equal to a component id never ship that component's images", () => {
+  const doc = fixture([
+    { id: "t", type: "text", name: "ajeno", text: "ajeno" },
+    { id: "f", type: "frame", name: "card", width: 4, height: 4, alt: "ajeno" } as unknown as JavNode,
+    { id: "real", type: "instance", ref: "card" },
+    { id: "sw", type: "instance", ref: "holder", propValues: { icono: "icono-b", rotulo: "ajeno" } },
+  ], [
+    { id: "ajeno", type: "frame", name: "Ajeno", reusable: true, width: 10, height: 10, children: [{ id: "ajeno-img", type: "image", name: "ajeno", src: "data:image/png;base64,iVBORw0KGgoAAAAE", width: 5, height: 5 }] },
+    { id: "card", type: "frame", name: "Card", reusable: true, width: 10, height: 10, children: [{ id: "card-img", type: "image", name: "tarjeta", src: IMG3, width: 5, height: 5 }] },
+    { id: "holder", type: "frame", name: "Holder", reusable: true, width: 10, height: 10,
+      componentProps: [{ id: "icono", name: "Icono", type: "swap", default: "icono-a", preferred: ["icono-c"] }, { id: "rotulo", name: "Rótulo", type: "text", default: "x" }],
+      children: [{ id: "holder-slot", type: "instance", ref: "icono-a", bind: { ref: "icono" } }] },
+    { id: "icono-a", type: "frame", name: "IA", reusable: true, width: 4, height: 4, children: [{ id: "ia-img", type: "image", name: "ia", src: IMG4, width: 4, height: 4 }] },
+    { id: "icono-b", type: "frame", name: "IB", reusable: true, width: 4, height: 4, children: [{ id: "ib-img", type: "image", name: "ib", src: "data:image/png;base64,iVBORw0KGgoAAAAH", width: 4, height: 4 }] },
+    { id: "icono-c", type: "frame", name: "IC", reusable: true, width: 4, height: 4, children: [{ id: "ic-img", type: "image", name: "ic", src: "data:image/png;base64,iVBORw0KGgoAAAAI", width: 4, height: 4 }] },
+  ] as unknown as JavNode[]);
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const paths = assetPaths(pkg);
+  assert.ok(!paths.some((p) => p.includes("ajeno")), `el componente nombrado solo en texto no se entrega: ${paths}`);
+  // Referencias reales: instancia, valor de intercambio, default y preferido del intercambio.
+  for (const name of ["tarjeta", "ib", "ia", "ic"]) assert.ok(paths.some((p) => p.includes(`/${name}`)), `entrega ${name}: ${paths}`);
+  assert.ok(textOf(pkg, "src/PantallaReserva.tsx").includes("ajeno"), "el texto del usuario se conserva");
+});
+
 test("package: missing references are bounded and truncation is reported", () => {
   const doc = fixture(Array.from({ length: 60 }, (_, i) => ({ id: `r${i}`, type: "image" as const, src: `https://x.example/${i}.png`, width: 1, height: 1 })));
   const pkg = buildReactPackage(doc, "screen", ID);

@@ -2,7 +2,8 @@ import { assessExport, type ExportAssessment } from "./capabilities.ts";
 import { exportReact } from "./exportReact.ts";
 import { fontUsage, googleEntries, googleHref as css2Href, isDocumentFamily } from "./fonts.ts";
 import { setOfVariant } from "../model/componentVariants.ts";
-import { locate, walk } from "../model/tree.ts";
+import { propDefsOf } from "../model/componentProps.ts";
+import { locate } from "../model/tree.ts";
 import type { JavDocument, JavNode } from "../model/types.ts";
 import type { IconResolver } from "../render/iconSets.ts";
 import { defaultModes } from "../render/theme.ts";
@@ -238,35 +239,57 @@ function nonResourceVariables(doc: JavDocument): Set<string> {
 }
 
 /**
- * Nodos que pinta la raíz: su subárbol y, por cada id de componente reutilizable que aparezca en ellos (`ref`, swaps,
- * preferidos…), ese componente con su conjunto de variantes entero, porque el código generado incluye todas. Acotado.
+ * Componentes que `n` referencia de verdad al exportarlo (dependencias tipadas, nunca cadenas sueltas): el `ref` de
+ * una instancia, los valores de sus propiedades de intercambio, el `ref` y los intercambios de sus overrides, y el
+ * `default`/`preferred` de las propiedades de intercambio que define. Un texto o un nombre igual a un id no cuenta.
+ */
+function componentRefs(doc: JavDocument, n: JavNode): string[] {
+  const out: string[] = [];
+  const swapValues = (compId: unknown, values: unknown) => {
+    if (typeof compId !== "string" || !values || typeof values !== "object") return;
+    for (const def of propDefsOf(doc, compId)) {
+      const v = (values as Record<string, unknown>)[def.id];
+      if (def.type === "swap" && typeof v === "string") out.push(v);
+    }
+  };
+  if (n.type === "instance" && typeof n.ref === "string") {
+    out.push(n.ref);
+    swapValues(n.ref, n.propValues);
+    for (const [path, o] of Object.entries(n.overrides ?? {})) {
+      if (!o || typeof o !== "object") continue;
+      const over = o as { ref?: unknown; propValues?: unknown };
+      if (typeof over.ref === "string") out.push(over.ref);
+      const child = locate(doc, path.split("/").pop() ?? "")?.node;
+      swapValues(typeof over.ref === "string" ? over.ref : child?.ref, over.propValues);
+    }
+  }
+  for (const def of Array.isArray(n.componentProps) ? n.componentProps : []) {
+    if (def?.type !== "swap") continue;
+    if (typeof def.default === "string") out.push(def.default);
+    for (const p of Array.isArray(def.preferred) ? def.preferred : []) if (typeof p === "string") out.push(p);
+  }
+  return out;
+}
+
+/**
+ * Nodos que pinta la raíz: su subárbol y, por cada componente que referencie de forma tipada (`componentRefs`), ese
+ * componente con su conjunto de variantes entero, porque el código generado incluye todas. Acotado.
  */
 function reachableLayers(doc: JavDocument, root: JavNode): { ids: Set<string>; truncated: boolean } {
-  const reusable = new Map<string, JavNode>();
-  for (const p of doc.pages) walk(p.children, (n) => { if (n.reusable) reusable.set(n.id, n); });
   const ids = new Set<string>(), queued = new Set<string>();
   let budget = INVENTORY_MAX_NODES, truncated = false;
   const pending: JavNode[] = [root];
-  const refsIn = (value: unknown, depth: number) => {
-    if (depth > 64) return;
-    if (typeof value === "string") {
-      if (reusable.has(value) && !queued.has(value)) {
-        queued.add(value);
-        const set = setOfVariant(doc, value);
-        pending.push(set ?? reusable.get(value)!);
-      }
-      return;
-    }
-    if (value === null || typeof value !== "object") return;
-    for (const v of Array.isArray(value) ? value : Object.values(value)) refsIn(v, depth + 1);
-  };
   const visit = (n: JavNode, depth: number) => {
     if (budget-- <= 0 || depth > 64) { truncated = true; return; }
     if (ids.has(n.id)) return;
     ids.add(n.id);
-    const { children, ...own } = n;
-    refsIn(own, 0);
-    for (const c of children ?? []) visit(c, depth + 1);
+    for (const ref of componentRefs(doc, n)) {
+      if (queued.has(ref)) continue;
+      queued.add(ref);
+      const comp = locate(doc, ref)?.node;
+      if (comp?.reusable) pending.push(setOfVariant(doc, ref) ?? comp);
+    }
+    for (const c of n.children ?? []) visit(c, depth + 1);
   };
   while (pending.length && !truncated) visit(pending.pop()!, 0);
   return { ids, truncated };
