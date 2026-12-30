@@ -49,7 +49,7 @@ export type EditorMessage =
   | {type:"screenshot:stage";reqId:number;stage:string}
   | { type:"mcp:request"; ref:string; request:unknown }
   | { type: "home-system:request"; ref: string; request: unknown }
-  | { type: "handoff:status" | "handoff:accept"; ref: string; [key: string]: unknown }
+  | { type: "handoff:status" | "handoff:accept" | "handoff:requirement"; ref: string; [key: string]: unknown }
   | ({ type: "branch:request" } & Record<string, unknown>)
   | ({ type: "plugin:request" } & Record<string, unknown>)
   | ({ type: "human:join" | "human:update" } & Record<string, unknown>)
@@ -718,6 +718,7 @@ export function createEditorMessageHandler({ hub, rpc, teams, store, agents, lau
         return;
       case "handoff:status":
       case "handoff:accept":
+      case "handoff:requirement":
         if (handoff) return handoff(ws, msg);
         ws.send(JSON.stringify({ type: "handoff:result", ref: refOf(msg.ref), ok: false, error: "La entrega guiada no está disponible." }));
         return;

@@ -145,4 +145,25 @@ export interface HandoffStatus {
   contexts: ContextSummary[];
   /** Recibos del frame, recientes primero, con su vigencia. */
   receipts: (HandoffReceipt & { current: boolean })[];
+  /** U11 · huella de la lista vigente de requisitos del frame (`null` sin requisitos) y comprobaciones humanas. */
+  requirementsKey: string | null;
+  checks: (RequirementCheck & { current: boolean })[];
 }
+
+/**
+ * U11 · comprobación humana de un requisito: la persona marca en Dev que lo revisó en esta revisión del frame.
+ * Estado privado junto a los recibos (nunca en el `.jav`, nunca por RPC/MCP/ops). Guarda la huella de la lista
+ * exacta, no el texto. Vigente solo con la misma revisión y la misma huella; nunca se deduce de un recibo visual.
+ */
+export const RequirementCheckSchema = z.strictObject({
+  version: z.literal(1),
+  docId: z.string().min(1).max(256),
+  frameId: nodeId,
+  revision: z.string().regex(/^[a-z0-9-]{1,64}$/),
+  requirementsKey: hex,
+  requirementId: z.string().regex(/^r[a-z0-9]{1,15}$/),
+  at: z.number().int().nonnegative(),
+});
+export type RequirementCheck = z.infer<typeof RequirementCheckSchema>;
+/** Comprobaciones conservadas por documento (las más antiguas se descartan). */
+export const MAX_REQUIREMENT_CHECKS = 40;

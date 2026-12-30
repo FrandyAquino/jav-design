@@ -189,7 +189,7 @@ export function requestHistory(request_: HistoryRequest): Promise<Record<string,
 }
 
 /** U3 · estado y aceptación humana de la entrega. El servidor revalida documento, frame, revisión y recibo. */
-export function requestHandoff(body: { type: "handoff:status" | "handoff:accept"; docId: string; frameId: string; revision?: string; receiptId?: string }): Promise<unknown> {
+export function requestHandoff(body: { type: "handoff:status" | "handoff:accept" | "handoff:requirement"; docId: string; frameId: string; revision?: string; receiptId?: string; requirementsKey?: string; requirementId?: string }): Promise<unknown> {
   const { type, ...rest } = body;
   return request(type, rest, { kind: "handoff", timeoutMs: 15_000, late: () => new Error(LATE), lost: () => new Error(OFFLINE), offline: () => new Error(OFFLINE) });
 }
