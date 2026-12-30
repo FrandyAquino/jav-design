@@ -10,6 +10,12 @@ async function until(p: Page, check: () => Promise<boolean>, timeout = 8000) {
   while (Date.now() < end) { if (await check()) return; await p.wait(200); }
   throw new Error("La condición de Sprint 12 no se cumplió a tiempo.");
 }
+/** Enter real (con `text`): activa el botón enfocado como lo haría el teclado. */
+async function enter(p: Page) {
+  await p.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await p.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await p.wait(150);
+}
 export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
   const { rpc, expect, shotAs } = ctx;
   async function seed(p: Page) {
@@ -195,6 +201,55 @@ export function statesSprint12(ctx: S8Ctx): Record<string, S8State> {
         if (hookId) await p.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: hookId });
         await p.eval(`window.__u4Offline=false`).catch(() => undefined); await p.reload(); await p.wait(600);
       }
+    } },
+    "s12-scenarios": { about: "U8: escenarios locales; vista previa sin ops ni cambio de exportación, desactualizado, teclado, aplicar en un lote y deshacer", timeout: 150000, run: async p => {
+      const name = "s12-scenarios", docId = await seed(p);
+      const html = async () => (await rpc<{ html: string }>("exportHtml", { docId, id: "s12-frame" })).html;
+      const texts = async () => (await rpc<{ nodes: { text?: string }[] }>("getNodes", { docId, ids: ["s12-title", "s12-description"] })).nodes.map(n => n.text);
+      const baseline = await html();
+      await open(p, "Escenarios");
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('#scenarios-title')`));
+      await p.eval(`(()=>{window.__u8Ops=0;const send=WebSocket.prototype.send;window.__u8Send=send;WebSocket.prototype.send=function(d){if(String(d).includes('"type":"ops"'))window.__u8Ops++;return send.call(this,d);};})()`);
+      await p.clickText("Crear escenario");
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-preview]')`));
+      expect(name, await p.eval<boolean>(`document.querySelector('[data-scenario-preview]').textContent.includes("Café de la casa Café de la casa")`), "la vista previa pinta el texto largo con el renderer real");
+      expect(name, await p.eval<boolean>(`!document.querySelector('[data-jav-world]').textContent.includes("Café de la casa Café")&&!!document.querySelector('[data-scenario-preview][inert]')`), "el lienzo no cambia y la vista previa es inerte");
+      expect(name, await p.eval<number>("window.__u8Ops") === 0 && await html() === baseline, "previsualizar no envía ops ni cambia la exportación");
+      for (const theme of ["dark", "light"]) {
+        await p.eval(`(()=>{const b=document.querySelector('[aria-label^="Cambiar a tema"]');if(document.body.getAttribute("data-jav-theme")!==${JSON.stringify(theme)})b?.click();})()`);
+        await until(p, () => p.eval<boolean>(`document.body.getAttribute("data-jav-theme")===${JSON.stringify(theme)}&&!document.documentElement.hasAttribute("data-jav-theme-reveal")`));
+        await p.eval(`new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(true))))`);
+        await shotAs(p, `s12-scenarios-${theme}-wide`);
+        await p.viewport(620, 800); await p.wait(200);
+        expect(name, await p.eval<boolean>('(()=>{const r=document.querySelector("[aria-labelledby=creative-title]").getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})()'), `diálogo cabe en ventana estrecha (${theme})`);
+        await shotAs(p, `s12-scenarios-${theme}-narrow`);
+        await p.viewport(); await p.wait(150);
+      }
+      // Desactualizado: otro actor cambia un texto; aplicar queda bloqueado y se pide revisión explícita.
+      await rpc("batch", { docId, ops: [{ op: "update", id: "s12-description", props: { text: "Cambio ajeno" } }] });
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-status="stale"]')`));
+      expect(name, await p.eval<boolean>(`[...document.querySelectorAll('button')].find(b=>b.textContent==="Aplicar al documento")?.disabled===true`), "un escenario desactualizado no se puede aplicar");
+      await shotAs(p, "s12-scenarios-stale");
+      await p.clickText("Usar el texto actual como base");
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-status="ready"]')`));
+      // Teclado: Volver al original con Enter, y Aplicar con Enter.
+      await p.eval(`[...document.querySelectorAll('button')].find(b=>b.textContent==="Volver al original").focus()`); await enter(p); await p.wait(150);
+      expect(name, await p.eval<boolean>(`!document.querySelector('[data-scenario-preview]')`), "volver al original con teclado libera la vista previa");
+      await p.eval(`document.querySelector('[role=radiogroup][aria-label="Escenario en vista previa"] [aria-checked=false]:not(:first-child)').focus()`); await enter(p);
+      await until(p, () => p.eval<boolean>(`!!document.querySelector('[data-scenario-preview]')`));
+      expect(name, await p.eval<number>("window.__u8Ops") === 0 && (await texts())[0] === "Café de la casa", "aún sin ops: el documento conserva el original");
+      await p.eval(`[...document.querySelectorAll('button')].find(b=>b.textContent==="Aplicar al documento").focus()`); await enter(p);
+      await until(p, () => p.eval<boolean>(`document.body.textContent.includes("en un solo paso")`), 15000);
+      expect(name, await p.eval<number>("window.__u8Ops") === 1, "aplicar envía un único lote");
+      const after = await texts();
+      expect(name, after[0]!.startsWith("Café de la casa Café de la casa") && after[1]!.startsWith("Disfruta de una taza recién preparada Disfruta"), "los textos del escenario (rebasado) llegan al documento");
+      await shotAs(p, "s12-scenarios-applied");
+      await p.key("Escape", "Escape", 27); await p.wait(200);
+      expect(name, await p.eval<boolean>(`!document.querySelector("[aria-labelledby=creative-title]")`), "Escape cierra el panel");
+      await p.eval(`WebSocket.prototype.send=window.__u8Send`);
+      await p.click('[aria-label="Canvas de diseño"]'); await p.keyMod("z", "KeyZ", 90, 4);
+      await until(p, async () => (await texts())[0] === "Café de la casa", 8000);
+      expect(name, (await texts())[1] === "Cambio ajeno", "un solo ⌘Z devuelve todos los textos al estado previo");
     } },
     "s12-creative": { about: "Auditoría sin mutación, dibujo real, formatos editables y guía persistida", timeout: 120000, run: async p => {
       const name = "s12-creative", docId = await seed(p); await open(p, "Auditoría");

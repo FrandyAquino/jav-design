@@ -46,7 +46,7 @@ import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPa
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
+  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -118,6 +118,7 @@ export function applyOps(source: JavDocument, ops: Op[], opts: ApplyOptions = {}
     throw new JavValidationError(`máximo ${MAX_OPS_PER_BATCH} operaciones por lote; divide el trabajo`);
   }
   ops.forEach((op,index)=>{
+    if (op?.op === "update" && op.expectedText !== undefined && !dataValueMatches(findResolved(source, op.id)?.text, op.expectedText)) throw new JavOpError(index, "El texto cambió. Revisa el escenario y vuelve a aplicarlo.");
     if (op?.op === "update" && op.expectedPathText !== undefined && !dataValueMatches(findResolved(source, op.id)?.pathText, op.expectedPathText)) throw new JavOpError(index, "El texto del trayecto cambió. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedChart !== undefined && !dataValueMatches(findResolved(source, op.id)?.chart, op.expectedChart)) throw new JavOpError(index, "Los datos cambiaron. Conserva el borrador y vuelve a abrirlo.");
     if (op?.op === "update" && op.expectedTable !== undefined && !dataValueMatches(findResolved(source, op.id)?.table, op.expectedTable)) throw new JavOpError(index, "La tabla cambió. Conserva el borrador y vuelve a abrirlo.");
