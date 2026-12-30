@@ -126,3 +126,24 @@ test("Code Connect: el inspector avisa de que se exporta el componente generado"
   const plain = docWith([{ id: "cc", type: "frame", reusable: true, codeConnect: { module: "@/x", export: "X" }, children: [] } as JavNode]);
   assert.doesNotMatch(semanticsState(plain, ["cc"]).issues.join(), /Code Connect/);
 });
+
+test("propiedades heredadas del conjunto: intercambio por defecto del conjunto profundo es incompleto; elegido y overrides se respetan", () => {
+  const doc = chainDoc(11);
+  const fx = variantsFixture();
+  // El conjunto «Botón» declara el intercambio `icon` (default ico-arrow); se apunta su default a la cadena profunda.
+  const set = locate(fx, "btn-set")!.node;
+  set.componentProps = (set.componentProps ?? []).map((p) => (p.type === "swap" ? { ...p, default: "c1", preferred: ["c1"] } : p.type === "text" ? { ...p, default: "" } : p));
+  fx.pages[0]!.children.push(...doc.pages[0]!.children.filter((n) => n.id.startsWith("c")));
+  const screen = locate(fx, "screen")!.node;
+  screen.href = "#fuera";
+  screen.children = [{ id: "s-b", type: "instance", ref: "btn-md-normal", propValues: { label: "" } }];
+  const issues = semanticsState(fx, ["screen"]).issues.join(" | ");
+  assert.doesNotMatch(issues, /no tendrá nombre accesible/, issues);
+  assert.match(issues, /No se pudo comprobar/, issues);
+  // Con un intercambio elegido poco profundo y etiqueta vacía, sí se afirma la falta de nombre.
+  screen.children = [{ id: "s-b", type: "instance", ref: "btn-md-normal", propValues: { label: "", icon: "ico-heart" } }];
+  assert.match(semanticsState(fx, ["screen"]).issues.join(), /no tendrá nombre accesible/);
+  // Override de la variante gana a la prop: texto visible → con nombre.
+  screen.children = [{ id: "s-b", type: "instance", ref: "btn-md-normal", propValues: { label: "", icon: "ico-heart" }, overrides: { "btn-md-normal-label": { text: "Pagar" } } }];
+  assert.doesNotMatch(semanticsState(fx, ["screen"]).issues.join(), /nombre accesible|No se pudo/);
+});

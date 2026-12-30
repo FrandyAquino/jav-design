@@ -1506,7 +1506,7 @@ class Generator {
       this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene temas propios no representables por el componente del repo.`);
       return null;
     }
-    if ((spec.model?.comps ?? [comp]).some(hasExplicitSemantics)) {
+    if ((spec.model?.comps ?? [comp]).some((c) => hasExplicitSemantics(this.doc, c))) {
       this.warnings.add(`Code Connect: ${comp.name ?? comp.id} conserva el componente generado porque tiene semántica, texto alternativo o enlaces explícitos que el componente del repo no recibe.`);
       return null;
     }

@@ -286,3 +286,45 @@ test("Code Connect con semántica explícita: se conserva el componente generado
   patch(plain, "tag", { codeConnect: { module: "@/components/tag", export: "Tag" } } as Partial<JavNode>);
   assert.match(exportReact(plain, "screen").tsx, /RepoTag/, "sin semántica el adaptador se usa como siempre");
 });
+test("Code Connect: la semántica de instancias anidadas (raíz, override, variante, intercambio) conserva el generado", () => {
+  const cc = { module: "@/components/outer", export: "Outer" };
+  const base = (): JavDocument => {
+    const doc = variantsFixture();
+    const screen = locate(doc, "screen")!.node;
+    screen.children = [...(screen.children ?? []), { id: "use-outer", type: "instance", ref: "outer" }];
+    doc.pages[0]!.children.push({ id: "outer", type: "frame", name: "Outer", reusable: true, codeConnect: cc, x: 900, children: [{ id: "outer-tag", type: "instance", ref: "tag" }] } as JavNode);
+    return doc;
+  };
+  const cases: [string, (d: JavDocument) => void][] = [
+    ["raíz del componente anidado", (d) => patch(d, "tag", { semantic: "nav" })],
+    ["texto dentro del anidado", (d) => patch(d, "tag-text", { semantic: "h2" })],
+    ["override en la instancia anidada", (d) => patch(d, "outer-tag", { overrides: { "tag-text": { semantic: "p" } } } as Partial<JavNode>)],
+    ["raíz de la instancia anidada", (d) => patch(d, "outer-tag", { alt: "Insignia" })],
+    ["intercambio vinculado con alt propio", (d) => { const o = locate(d, "outer")!.node; o.componentProps = [{ id: "pick", name: "Pieza", type: "swap", default: "tag" }]; patch(d, "outer-tag", { bind: { ref: "pick" }, alt: "Pieza" } as Partial<JavNode>); }],
+    ["referencia ausente", (d) => patch(d, "outer-tag", { ref: "nada" })],
+  ];
+  for (const [label, apply] of cases) {
+    const doc = base();
+    apply(doc);
+    const out = exportReact(doc, "screen");
+    assert.doesNotMatch(out.tsx, /RepoOuter/, `${label}: no usa el adaptador`);
+    assert.ok(out.warnings.some((w) => /Outer conserva el componente generado porque tiene semántica/.test(w)), `${label}: ${out.warnings.join(" | ")}`);
+  }
+  // Variante con semántica solo en una variante no elegida del conjunto anidado.
+  const v = base();
+  locate(v, "outer")!.node.children = [{ id: "outer-btn", type: "instance", ref: "btn-md-normal" }];
+  patch(v, "btn-md-normal-label", { semantic: "h3" });
+  assert.doesNotMatch(exportReact(v, "screen").tsx, /RepoOuter/);
+  // Intercambio vinculado sin metadatos propios: el componente elegido viaja como prop (se escribe aparte, con su
+  // semántica), así que el adaptador se mantiene.
+  const swap = base();
+  const o2 = locate(swap, "outer")!.node;
+  o2.componentProps = [{ id: "pick", name: "Pieza", type: "swap", default: "tag" }];
+  patch(swap, "tag", { semantic: "nav" });
+  patch(swap, "outer-tag", { bind: { ref: "pick" } } as Partial<JavNode>);
+  const swapOut = exportReact(swap, "screen");
+  assert.match(swapOut.tsx, /RepoOuter/);
+  assert.match(fnBody(swapOut.tsx, "Etiqueta"), /<nav /, "el componente intercambiado conserva su <nav>");
+  // Control: sin semántica en el árbol efectivo, se usa el adaptador.
+  assert.match(exportReact(base(), "screen").tsx, /RepoOuter/);
+});

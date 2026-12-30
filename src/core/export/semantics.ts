@@ -1,5 +1,6 @@
 import { semanticBehavior } from "../model/semantics.ts";
-import type { JavNode } from "../model/types.ts";
+import type { JavDocument, JavNode } from "../model/types.ts";
+import { expandInstanceComplete } from "../render/resolve.ts";
 
 /** Etiqueta y atributos ARIA (sin escapar) que comparten la exportación HTML y la React (U12). */
 export interface ExportSemantics { tag: string; attrs: ReadonlyArray<readonly [string, string]> }
@@ -24,12 +25,26 @@ export function staticSemantics(node: JavNode, link: string | null): ExportSeman
   return { tag: semantic, attrs: [] };
 }
 
-/** ¿Alguna capa del árbol (acotado) tiene `semantic`, `alt` o enlace explícitos? Un adaptador externo no los recibe. */
-export function hasExplicitSemantics(root: JavNode): boolean {
+/**
+ * ¿Algún nodo del árbol efectivo tiene `semantic`, `alt` o enlace explícitos? Un adaptador externo no los recibe.
+ * Sigue las instancias anidadas con la expansión completa (props, overrides, variante). Lo que no se puede
+ * evaluar entero —expansión incompleta o presupuesto agotado— cuenta como «sí»: se conserva el componente
+ * generado antes que perder la semántica. Un intercambio vinculado se pasa al adaptador como componente aparte.
+ */
+export function hasExplicitSemantics(doc: JavDocument, root: JavNode): boolean {
   let left = 20_000;
+  const own = (n: Partial<JavNode>) => n.semantic !== undefined || n.alt !== undefined || n.href !== undefined;
   const visit = (n: JavNode): boolean => {
-    if (--left < 0) return true;
-    if (n.semantic !== undefined || n.alt !== undefined || n.href !== undefined) return true;
+    if (--left < 0 || own(n)) return true;
+    if (n.type === "instance") {
+      const bind = n.bind && typeof n.bind === "object" ? n.bind : undefined;
+      if (Object.values(n.overrides ?? {}).some(own)) return true;
+      // Intercambio vinculado: el adaptador recibe el componente elegido como prop y ese componente se escribe
+      // (y se comprueba) por su cuenta; aquí solo cuenta lo que la propia capa fija.
+      if (bind && Object.hasOwn(bind, "ref")) return false;
+      const expanded = expandInstanceComplete(doc, n);
+      return expanded === null || own(expanded) || (expanded.children ?? []).some(visit);
+    }
     return (n.children ?? []).some(visit);
   };
   return visit(root);

@@ -242,3 +242,40 @@ export function findResolved(doc: JavDocument, id: string): JavNode | null {
   });
   return hit;
 }
+
+/** Marca efímera de las instancias anidadas de un componente: si sobrevive a la expansión, esa anidada no se expandió. */
+const PENDING = Symbol("jav.pendingNested");
+
+/**
+ * U12 · Expansión con garantía de completitud. Usa el mismo resolvedor (props de conjunto, intercambios elegidos,
+ * overrides, variante) y devuelve `null` si cualquier anidada quedó sin expandir —profundidad, ciclo, componente
+ * ausente— o si el presupuesto de nodos pudo recortar el árbol. Los topes globales no cambian.
+ */
+export function expandInstanceComplete(doc: JavDocument, inst: JavNode, find?: (id: string) => JavNode | undefined): JavNode | null {
+  const lookup = find ?? ((id: string) => locate(doc, id)?.node);
+  const marked = new Map<string, { node: JavNode; size: number }>();
+  let used = 0;
+  const mark = (node: JavNode, nested: boolean): { node: JavNode; size: number } => {
+    let size = 1;
+    const copy: JavNode = { ...node };
+    if (nested && node.type === "instance") (copy as unknown as Record<symbol, boolean>)[PENDING] = true;
+    if (node.children) copy.children = node.children.map((c) => { const m = mark(c, true); size += m.size; return m.node; });
+    return { node: copy, size };
+  };
+  const component = (id: string) => {
+    const comp = lookup(id);
+    if (!comp) return undefined;
+    let m = marked.get(id);
+    if (!m) marked.set(id, (m = mark(comp, false)));
+    used += m.size;
+    return m.node;
+  };
+  const root = expandInstance(doc, inst, 0, { component });
+  if (!root || used >= MAX_EXPANDED_NODES) return null;
+  let pending = false;
+  walk([root], (n) => {
+    if ((n as unknown as Record<symbol, boolean>)[PENDING] || n.type === "instance") pending = true;
+    return pending ? false : undefined;
+  });
+  return pending ? null : root;
+}
