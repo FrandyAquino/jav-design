@@ -95,9 +95,10 @@ test("writeGenerated escribe binario tal cual y con las mismas protecciones", as
   assert.equal(existsSync(join(sandboxRoot, "fuera.png")), false);
 });
 
-test("raíz de exportación por canal: JAV_EXPORT_ROOT absoluta o la de siempre", () => {
+test("raíz de exportación: la del canal del paquete, JAV_EXPORT_ROOT absoluta o error", () => {
   assert.equal(exportRootOf({}), join(homedir(), ".jav-design", "exports"));
   assert.equal(exportRootOf({ JAV_EXPORT_ROOT: "/Users/a/.jav-design-nightly/exports" }), "/Users/a/.jav-design-nightly/exports");
-  assert.equal(exportRootOf({ JAV_EXPORT_ROOT: "relativa" }), join(homedir(), ".jav-design", "exports"));
+  // Una sustitución no válida es un error, nunca la carpeta de producción.
+  assert.throws(() => exportRootOf({ JAV_EXPORT_ROOT: "relativa" }), /JAV_EXPORT_ROOT/);
   assert.equal(exportRootOf({ JAV_EXPORT_ROOT: "  " }), join(homedir(), ".jav-design", "exports"));
 });

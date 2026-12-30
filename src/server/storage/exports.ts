@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
-import { homedir } from "node:os";
+import { channelDirs } from "../channelHome.ts";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
@@ -15,12 +15,11 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
 export const EXPORT_ROOT = exportRootOf(process.env);
 
 /**
- * `JAV_EXPORT_ROOT` (absoluta) la fija la app Nightly al lanzar su servidor y sus agentes: cada canal escribe en su
- * carpeta y nunca reemplaza un archivo generado por el otro. Sin ella, la de siempre.
+ * Raíz de exportación del canal del paquete (`channelHome.ts`): Nightly escribe en `~/.jav-design-nightly/exports`
+ * también desde un cliente MCP externo. `JAV_EXPORT_ROOT` solo como sustitución explícita y absoluta.
  */
 export function exportRootOf(env: NodeJS.ProcessEnv): string {
-  const root = env.JAV_EXPORT_ROOT?.trim();
-  return root && isAbsolute(root) && !root.includes("\0") ? root : join(homedir(), ".jav-design", "exports");
+  return channelDirs(env).exports;
 }
 
 /** Marcas que llevan los archivos generados por Jav Design (se pueden reemplazar sin preguntar). */

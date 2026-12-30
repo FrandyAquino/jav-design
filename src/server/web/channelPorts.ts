@@ -76,30 +76,46 @@ export const fetchHealth: HealthProbe = async (port) => {
   } catch { return null; }
 };
 
+/** Fallos seguidos de salud antes de dejar de bloquear un puerto ya verificado con el mismo descriptor. */
+export const PEER_MAX_FAILURES = 3;
+
 /**
- * Puertos verificados de los otros canales. `ports()` es síncrono (lo leen las decisiones de red); `refresh()` relee
- * descriptores y salud. `start()` refresca cada `intervalMs` sin mantener vivo el proceso.
+ * Puertos verificados de los otros canales. `ports()` es síncrono (lo leen las decisiones de red); `ready()` se
+ * resuelve tras el primer descubrimiento (quien abre red hacia loopback lo espera antes). Un puerto verificado sigue
+ * bloqueado mientras su descriptor no desaparezca ni cambie y no fallen `PEER_MAX_FAILURES` comprobaciones seguidas:
+ * un fallo puntual de `/api/health` no lo libera.
  */
 export function createPeerPorts(opts: { dir: string; self: ChannelName | null; probe?: HealthProbe; intervalMs?: number }) {
   const probe = opts.probe ?? fetchHealth;
-  let verified: number[] = [];
+  const known = new Map<ChannelName, { port: number; instance: string; verified: boolean; failures: number }>();
   let timer: ReturnType<typeof setInterval> | undefined;
+  let first: Promise<void> | undefined;
   async function refresh() {
-    const next: number[] = [];
     for (const channel of CHANNEL_NAMES) {
       if (channel === opts.self) continue;
       const d = readChannelPort(opts.dir, channel);
-      if (!d) continue;
+      if (!d) { known.delete(channel); continue; }
+      let entry = known.get(channel);
+      if (!entry || entry.port !== d.port || entry.instance !== d.instance) {
+        entry = { port: d.port, instance: d.instance, verified: false, failures: 0 };
+        known.set(channel, entry);
+      }
       const h = await probe(d.port);
-      if (h?.app === "Jav Design" && h.channel === channel && h.instance === d.instance) next.push(d.port);
+      if (h?.app === "Jav Design" && h.channel === channel && h.instance === d.instance) {
+        entry.verified = true;
+        entry.failures = 0;
+      } else if (++entry.failures >= PEER_MAX_FAILURES) {
+        entry.verified = false;
+      }
     }
-    verified = next;
   }
+  const ready = () => (first ??= refresh().catch(() => {}));
   return {
-    ports: (): readonly number[] => verified,
+    ports: (): readonly number[] => [...known.values()].filter((e) => e.verified).map((e) => e.port),
     refresh,
+    ready,
     start() {
-      void refresh();
+      void ready();
       timer ??= setInterval(() => void refresh().catch(() => {}), opts.intervalMs ?? 2000);
       timer.unref?.();
     },

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installOptions, installPlan, recoverInstall, runInstall, receiptProblem, runningInstalled, sameDir } from "../../scripts/desktopInstall.ts";
@@ -82,8 +82,8 @@ test("solo recuperar (sin instalar) devuelve la anterior tras morir entre los do
   try {
     assert.equal(run(artifact, dest, "moved-previous").signal, "SIGKILL");
     assert.ok(!readdirSync(dest).includes(APP));
-    const actions = recoverInstall("nightly", dest);
-    assert.ok(actions.some((a) => a.startsWith("restaurada")), actions.join());
+    const { done } = recoverInstall("nightly", dest);
+    assert.ok(done.some((a) => a.startsWith("restaurada")), done.join());
     assert.equal(version(dest), "anterior");
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
@@ -95,7 +95,7 @@ test("dos instalaciones a la vez: la segunda se niega mientras la primera tiene 
     await new Promise<void>((resolve) => first.stdout.on("data", (d) => { if (String(d).includes("locked")) resolve(); }));
     const second = run(artifact, dest);
     assert.equal(second.status, 1);
-    assert.match(second.stderr, /Otra instalación \(PID \d+\)/);
+    assert.match(second.stderr, /Otra instalación \(PID \d+\) está en curso\. Si no hay ninguna instalación en curso, revisa y borra a mano .*install-lock/);
     const code = await new Promise<number | null>((resolve) => first.once("exit", resolve));
     assert.equal(code, 0);
     assert.equal(version(dest), "nueva");
@@ -127,5 +127,63 @@ test("el rollback solo retira la copia de este intento y nunca sigue enlaces", (
     rmSync(join(dest, APP), { recursive: true });
     symlinkSync(join(root, "build"), join(dest, APP));
     assert.throws(() => runInstall("nightly", artifact, dest, "h", { ...deps, hash: () => "h" }), /no es una carpeta normal/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+const fakeDeps = { copy: (from: string, to: string) => { spawnSync("cp", ["-R", from, to]); }, verify: () => {}, hash: () => "h", running: () => false };
+const LOCK = `.${APP}.install-lock`;
+
+test("candado sin dueño legible (vacío o a medio escribir) o de otro usuario: ocupado, sin tocarlo", () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    for (const content of ["", "{\"attempt\":", JSON.stringify({ attempt: "x", pid: 1, uid: (process.getuid?.() ?? 0) + 1 })]) {
+      writeFileSync(join(dest, LOCK), content);
+      assert.throws(() => runInstall("nightly", artifact, dest, "h", fakeDeps), (e: Error) => e.message.includes(join(realpathSync(dest), LOCK)), JSON.stringify(content));
+      assert.equal(readFileSync(join(dest, LOCK), "utf8"), content, "el candado no se toca");
+      assert.equal(version(dest), "anterior");
+    }
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("PID reutilizado: un candado cuyo PID está vivo nunca se reclama; con el PID muerto, sí", () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    const uid = process.getuid?.() ?? -1;
+    // El PID del candado ahora es de otro proceso vivo (este mismo): ocupado.
+    writeFileSync(join(dest, LOCK), JSON.stringify({ attempt: "viejo", pid: process.pid, uid }));
+    assert.throws(() => runInstall("nightly", artifact, dest, "h", fakeDeps), /Otra instalación \(PID \d+\)/);
+    // Un PID que ya terminó: se reclama y se instala.
+    const dead = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+    writeFileSync(join(dest, LOCK), JSON.stringify({ attempt: "viejo", pid: Number(dead.stdout), uid }));
+    runInstall("nightly", artifact, dest, "h", fakeDeps);
+    assert.equal(version(dest), "nueva");
+    assert.deepEqual(readdirSync(dest), [APP]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("sustitución entre la comprobación y el borrado: lo ajeno vuelve a su sitio y nada se pierde", () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    // Tras colocar la copia, otro proceso la cambia por la suya y la instalación falla: el rollback aparta lo que hay,
+    // ve que no es su copia y lo devuelve.
+    assert.throws(() => runInstall("nightly", artifact, dest, "h", { ...fakeDeps, step: (s) => {
+      if (s === "placed") { rmSync(join(dest, APP), { recursive: true }); mkdirSync(join(dest, APP, "Contents"), { recursive: true }); writeFileSync(join(dest, APP, "Contents", "version"), "ajena"); throw new Error("fallo simulado"); }
+    } }), /no es de esta instalación; se dejó en su sitio/);
+    assert.equal(version(dest), "ajena");
+    assert.ok(!readdirSync(dest).some((n) => n.includes(".trash-")), "sin restos apartados");
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("recuperación con algo que no coincide con el registro: se detiene, lo nombra y no toca nada", () => {
+  const { root, artifact, dest } = fixture();
+  try {
+    assert.equal(run(artifact, dest, "moved-previous").signal, "SIGKILL");
+    const previous = readdirSync(dest).find((n) => n.includes(".previous-"))!;
+    // Alguien sustituye la versión apartada por otra carpeta: la huella ya no coincide.
+    rmSync(join(dest, previous), { recursive: true });
+    mkdirSync(join(dest, previous));
+    const before = readdirSync(dest).sort();
+    assert.throws(() => recoverInstall("nightly", dest), /ambiguo; no se tocó nada\. Revisa: .*previous-/);
+    assert.deepEqual(readdirSync(dest).sort(), before);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

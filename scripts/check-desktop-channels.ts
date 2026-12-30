@@ -14,12 +14,12 @@
  * Informe y capturas en `.factory/desktop-channels/`. Limpia procesos y carpetas temporales al terminar.
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import WebSocket from "ws";
@@ -65,6 +65,7 @@ interface Running {
 }
 const tmp = await mkdtemp(join(tmpdir(), "jav-channels-"));
 const apps: Running[] = [];
+const HOME = join(tmp, "home");
 
 async function launch(channel: DesktopChannel): Promise<Running> {
   const id = channelIdentity(channel);
@@ -73,16 +74,19 @@ async function launch(channel: DesktopChannel): Promise<Running> {
   const resources = join(app, "Contents", "Resources");
   assert.ok(existsSync(exe), `falta ${exe}: npm run desktop:build -- --channel ${channel}`);
   assert.equal(manifestChannel(readBuildManifest(join(resources, "build-identity.json"))), channel);
-  const dirs = Object.fromEntries(["docs", "userData", "private", "fonts", "skills", "models", "exports", "agent"].map((d) => [d, join(tmp, channel, d)]));
+  const dirs = Object.fromEntries(["docs", "userData", "fonts", "skills", "models"].map((d) => [d, join(tmp, channel, d)]));
+  await mkdir(HOME, { recursive: true, mode: 0o700 });
   for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
+  await mkdir(join(tmp, "channels"), { recursive: true, mode: 0o700 });
+  await chmod(join(tmp, "channels"), 0o700);
   const cdpPort = await freePort();
   const env: NodeJS.ProcessEnv = {
-    ...process.env, JAV_DOCS_DIR: dirs.docs, JAV_USER_DATA_DIR: dirs.userData, JAV_PRIVATE_DIR: dirs.private,
-    JAV_EXPORT_ROOT: dirs.exports, JAV_AGENT_WORKDIR: dirs.agent, JAV_CHANNELS_DIR: join(tmp, "channels"),
+    // Carpeta personal temporal compartida por las dos apps: privados, exportaciones y trabajo de agentes salen del
+    // canal del paquete dentro de ella (sin JAV_PRIVATE_DIR/JAV_EXPORT_ROOT/JAV_AGENT_WORKDIR).
+    ...process.env, HOME, JAV_DOCS_DIR: dirs.docs, JAV_USER_DATA_DIR: dirs.userData, JAV_CHANNELS_DIR: join(tmp, "channels"),
     JAV_FONTS_CACHE_DIR: dirs.fonts, JAV_FONTS_OFFLINE: "1", JAV_SKILLS_DIR: dirs.skills, JAV_MODELS_DIR: dirs.models, JAV_ALLOW_DEBUG: "1",
   };
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.JAV_PORT; // Puerto preferido del canal: lo decide la app.
+  for (const key of ["ELECTRON_RUN_AS_NODE", "JAV_PORT", "JAV_PRIVATE_DIR", "JAV_EXPORT_ROOT", "JAV_AGENT_WORKDIR"]) delete env[key];
   const startup = join(tmp, channel, "startup.json");
   const child = spawn(exe, nativeSmokeArgs("mac", cdpPort), { env: { ...env, JAV_STARTUP_REPORT: startup }, stdio: ["ignore", "pipe", "pipe"] });
   const running: Running = { channel, exe, resources, child, port: 0, cdpPort, dirs, env, output: "" };
@@ -155,6 +159,63 @@ async function mcpState(app: Running) {
   } finally { await mcp.close(); }
 }
 
+/** Archivos (rutas relativas) bajo una carpeta; vacía si no existe. */
+async function tree(dir: string): Promise<string[]> {
+  if (!existsSync(dir)) return [];
+  return (await readdir(dir, { recursive: true, withFileTypes: true })).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)));
+}
+
+const EXPECTED_FILES = ["html.html", "code.html", "image.png", "image.pdf", "deck.pdf"];
+
+/**
+ * Exporta con el MCP empaquetado de la app como lo lanzarían el chat (sandbox: `JAV_EXPORT_SANDBOX`, herramientas
+ * acotadas; sin proveedor real) y un cliente externo (solo `ELECTRON_RUN_AS_NODE`), sin ninguna variable de carpeta:
+ * la raíz sale del canal del paquete. Devuelve los resultados resumidos.
+ */
+async function exportsOf(app: Running) {
+  const docs = await rpc<{ active: string }>(app, "listDocuments");
+  const state = await rpc<{ topLevel: { id: string }[] }>(app, "getState", { docId: docs.active });
+  const id = state.topLevel[0]!.id;
+  const base: Record<string, string> = { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ELECTRON_RUN_AS_NODE: "1", JAV_PORT: String(app.port) };
+  const c = app.channel;
+  const run = async (env: Record<string, string>, calls: [string, Record<string, unknown>][]) => {
+    const mcp = new Client({ name: "channels-export", version: "1" });
+    await mcp.connect(new StdioClientTransport({ command: app.exe, args: [join(app.resources, "server", "mcp.mjs")], env, stderr: "pipe" }));
+    const out: Record<string, string> = {};
+    try {
+      for (const [tool, args] of calls) {
+        const res = await mcp.callTool({ name: tool, arguments: args });
+        const text = (res.content as { type: string; text?: string }[]).map((x) => x.text ?? x.type).join(" ").slice(0, 160);
+        assert.ok(!res.isError, `${c} ${tool}: ${text}`);
+        out[`${tool}:${String(args.path ?? args.dir)}`] = "ok";
+      }
+    } finally { await mcp.close(); }
+    return out;
+  };
+  const chat = await run({ ...base, JAV_EXPORT_SANDBOX: "1", JAV_AGENT_NAME: "Diseñador", JAV_ALLOWED_TOOLS: "jav_export_html,jav_export_react,jav_export_image,jav_export_presentation" }, [
+    ["jav_export_html", { docId: docs.active, id, path: `chat/${c}-chat-html.html` }],
+    ["jav_export_html", { docId: docs.active, id, format: "html-tailwind", path: `chat/${c}-chat-code.html` }],
+    ["jav_export_react", { docId: docs.active, id, dir: `chat/${c}-chat-react` }],
+    ["jav_export_image", { docId: docs.active, id, path: `chat/${c}-chat-image.png` }],
+    ["jav_export_image", { docId: docs.active, id, format: "pdf", path: `chat/${c}-chat-image.pdf` }],
+    ["jav_export_presentation", { docId: docs.active, path: `chat/${c}-chat-deck.pdf` }],
+  ]);
+  const external = await run(base, [
+    ["jav_export_image", { docId: docs.active, id, path: `ext/${c}-ext-image.png` }],
+    ["jav_export_image", { docId: docs.active, id, format: "pdf", path: `ext/${c}-ext-image.pdf` }],
+    ["jav_export_presentation", { docId: docs.active, path: `ext/${c}-ext-deck.pdf` }],
+  ]);
+  return { chat, external };
+}
+
+/** `jav handoff` empaquetado sin JAV_PRIVATE_DIR: debe llegar a la instancia de su propio canal (no «Abre Jav Design»). */
+function handoffOf(app: Running): string {
+  const r = spawnSync(app.exe, [join(app.resources, "server", "handoff.mjs"), "reference", "00000000-0000-4000-8000-000000000000", "100"], {
+    env: { HOME, PATH: process.env.PATH ?? "/usr/bin:/bin", ELECTRON_RUN_AS_NODE: "1" }, cwd: tmp, encoding: "utf8", timeout: 30_000,
+  });
+  return `${r.status}: ${(r.stdout + r.stderr).trim().slice(0, 200)}`;
+}
+
 const exited = (child: ChildProcess, ms: number) => new Promise<number | null>((r, j) => {
   if (child.exitCode !== null) return r(child.exitCode);
   const t = setTimeout(() => j(new Error("la app no terminó")), ms);
@@ -204,6 +265,22 @@ try {
   assert.ok(mp.includes(prodMarker) && !mp.includes(marker), "MCP de producción");
   assert.ok(mn.includes(marker) && !mn.includes(prodMarker), "MCP de Nightly");
   report.mcp = { production: "lee producción", nightly: "lee Nightly" };
+  report.exports = { production: await exportsOf(prod), nightly: await exportsOf(night) };
+  const roots = { production: join(HOME, ".jav-design", "exports"), nightly: join(HOME, ".jav-design-nightly", "exports") };
+  const listed = { production: await tree(roots.production), nightly: await tree(roots.nightly) };
+  report.exportRoots = listed;
+  for (const c of ["production", "nightly"] as const) {
+    const other = c === "production" ? "nightly" : "production";
+    for (const kind of EXPECTED_FILES) {
+      assert.ok(listed[c].some((f) => f.endsWith(`/${c}-chat-${kind}`) || f === `chat/${c}-chat-${kind}` || f.endsWith(`${c}-chat-${kind}`)), `${c}: falta chat ${kind}`);
+      assert.ok(!listed[other].some((f) => f.includes(`${c}-`)), `${c}: nada en la raíz de ${other}`);
+    }
+    assert.ok(listed[c].some((f) => f.includes(`${c}-chat-react/`)), `${c}: falta chat React`);
+    for (const kind of ["image.png", "image.pdf", "deck.pdf"]) assert.ok(listed[c].some((f) => f.endsWith(`${c}-ext-${kind}`)), `${c}: falta externo ${kind}`);
+  }
+  report.agentWorkdirs = { production: existsSync(join(HOME, ".jav-design", "agent")), nightly: existsSync(join(HOME, ".jav-design-nightly", "agent")) };
+  report.handoff = { production: handoffOf(prod), nightly: handoffOf(night) };
+  for (const c of ["production", "nightly"] as const) assert.doesNotMatch((report.handoff as Record<string, string>)[c]!, /Abre Jav Design|no es privado|validar/, c);
 
   // Importar una web no alcanza ningún puerto de Jav (ni el propio ni el del otro canal).
   const blocked: Record<string, string> = {};

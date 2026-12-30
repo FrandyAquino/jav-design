@@ -80,6 +80,7 @@ import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
 import { JAV_APP_PORTS } from "../core/web/urlPolicy.ts";
+import { channelDirs, explicitDir } from "./channelHome.ts";
 import { channelsDirOf, createPeerPorts, type ChannelName } from "./web/channelPorts.ts";
 import { createDesktopBridge, routeUpgrades } from "./web/desktopBridge.ts";
 import { createDesktopCaptureSession } from "./web/desktopSource.ts";
@@ -146,11 +147,12 @@ const sharedAgentMcp = !packagedMcp && DEV_PORT === null && (prepareMcp || proce
   ? await webMcpLaunch(undefined, prepareMcp) ?? registeredMcp : registeredMcp;
 // Nightly separa exportaciones y carpeta de trabajo de los agentes (`desktop/channel.ts`). La raíz de exportación
 // llega al MCP del chat por su entorno; el lanzador registrado (`registeredMcp`) no cambia: es su identidad.
-const exportRoot = process.env.JAV_EXPORT_ROOT?.trim();
-const agentMcp = exportRoot && isAbsolute(exportRoot)
+// El MCP del chat deriva su raíz del paquete; solo una sustitución explícita (pruebas) se le pasa por su entorno.
+const exportRoot = explicitDir(process.env, "JAV_EXPORT_ROOT");
+const agentMcp = exportRoot
   ? { ...sharedAgentMcp, env: { ...sharedAgentMcp.env, JAV_EXPORT_ROOT: exportRoot } } : sharedAgentMcp;
-const agentWorkdir = process.env.JAV_AGENT_WORKDIR && isAbsolute(process.env.JAV_AGENT_WORKDIR)
-  ? process.env.JAV_AGENT_WORKDIR : join(homedir(), ".jav-design", "agent");
+// Carpeta de trabajo del canal del paquete (o `JAV_AGENT_WORKDIR` absoluta); una sustitución no válida detiene el arranque.
+const agentWorkdir = channelDirs(process.env).agentWorkdir;
 const mcpRegistration = createMcpRegistration({
   privateDir: mcpDirectory(privateDirOf(process.env), packagedMcp ? "desktop" : "source", process.env.JAV_PRIVATE_DIR),
   instance: process.env.JAV_INSTANCE_ID, launch: registeredMcp,
@@ -251,6 +253,8 @@ const ownChannel = process.env.JAV_DESKTOP_CHANNEL === "nightly" || process.env.
   ? process.env.JAV_DESKTOP_CHANNEL as ChannelName : null;
 const peerPorts = createPeerPorts({ dir: channelsDirOf(process.env), self: ownChannel });
 peerPorts.start();
+// Primer descubrimiento antes de escuchar: ninguna importación ni captura empieza sin conocer el puerto del otro canal.
+await peerPorts.ready();
 const webPorts = (): number[] => {
   const address = server.address();
   return [...CONFIGURED_PORTS, ...peerPorts.ports(), ...(address && typeof address === "object" ? [address.port] : [])];

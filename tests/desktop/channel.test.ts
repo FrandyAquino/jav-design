@@ -92,8 +92,8 @@ describe("canales de escritorio · main.ts", () => {
     assert.match(main, /channel !== identity\.channel\) return "other"/);
     assert.match(main, /JAV_DESKTOP_CHANNEL: identity\.channel/);
     assert.match(main, /app\.setPath\("userData"/);
-    assert.match(main, /JAV_EXPORT_ROOT: paths\.exports/);
-    assert.match(main, /JAV_AGENT_WORKDIR: paths\.agentWorkdir/);
+    // Exportaciones y carpeta de agentes salen del canal del paquete en el servidor y el MCP (`channelHome.ts`).
+    assert.doesNotMatch(main, /JAV_EXPORT_ROOT:|JAV_AGENT_WORKDIR:/);
     const server = await readFile(new URL("../../src/server/main.ts", import.meta.url), "utf8");
     // La raíz llega a los agentes sin tocar el lanzador registrado (identidad de la conexión administrada).
     assert.match(server, /env: \{ \.\.\.sharedAgentMcp\.env, JAV_EXPORT_ROOT: exportRoot \}/);

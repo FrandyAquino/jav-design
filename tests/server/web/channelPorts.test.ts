@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DESKTOP_CHANNELS } from "../../../desktop/channel.ts";
-import { CHANNEL_NAMES, channelsDirOf, createPeerPorts, readChannelPort, removeChannelPort, writeChannelPort } from "../../../src/server/web/channelPorts.ts";
+import { CHANNEL_NAMES, PEER_MAX_FAILURES, channelsDirOf, createPeerPorts, readChannelPort, removeChannelPort, writeChannelPort } from "../../../src/server/web/channelPorts.ts";
 
 const tmp = () => join(mkdtempSync(join(tmpdir(), "jav-canales-")), "channels");
 
@@ -53,17 +53,54 @@ test("solo se bloquea el puerto del otro canal verificado por salud e instancia"
     const peers = createPeerPorts({ dir, self: "nightly", probe: async (p) => health[p] ?? null });
     await peers.refresh();
     assert.deepEqual(peers.ports(), [51001]);
-    // Otra instancia (descriptor viejo) o algo que no es Jav en ese puerto: no se usa.
-    health[51001] = { app: "Jav Design", channel: "production", instance: "prod-2" };
+    // Un fallo puntual de salud no libera el puerto; tres seguidos con el mismo descriptor, sí.
+    health[51001] = null;
     await peers.refresh();
-    assert.deepEqual(peers.ports(), []);
+    await peers.refresh();
+    assert.deepEqual(peers.ports(), [51001]);
+    health[51001] = { app: "Jav Design", channel: "production", instance: "prod-1" };
+    await peers.refresh();
     health[51001] = { app: "otra" };
+    for (let i = 0; i < PEER_MAX_FAILURES - 1; i++) { await peers.refresh(); assert.deepEqual(peers.ports(), [51001]); }
     await peers.refresh();
     assert.deepEqual(peers.ports(), []);
+    // Descriptor cambiado (otra instancia/puerto): se vuelve a verificar desde cero y no se usa sin verificar.
+    health[51001] = { app: "Jav Design", channel: "production", instance: "prod-1" };
+    await peers.refresh();
+    writeChannelPort(dir, { channel: "production", port: 51003, instance: "prod-2" });
+    await peers.refresh();
+    assert.deepEqual(peers.ports(), []);
+    health[51003] = { app: "Jav Design", channel: "production", instance: "prod-2" };
+    await peers.refresh();
+    assert.deepEqual(peers.ports(), [51003]);
+    // Descriptor retirado: deja de bloquearse.
+    removeChannelPort(dir, "production", "prod-2");
+    await peers.refresh();
+    assert.deepEqual(peers.ports(), []);
+    writeChannelPort(dir, { channel: "production", port: 51001, instance: "prod-1" });
     // Un servidor de desarrollo (sin canal) bloquea a los dos.
     health[51001] = { app: "Jav Design", channel: "production", instance: "prod-1" };
     const dev = createPeerPorts({ dir, self: null, probe: async (p) => health[p] ?? null });
     await dev.refresh();
     assert.deepEqual([...dev.ports()].sort(), [51001, 51002]);
+  } finally { rmSync(join(dir, ".."), { recursive: true, force: true }); }
+});
+
+test("ready() espera el primer descubrimiento", async () => {
+  const dir = tmp();
+  try {
+    writeChannelPort(dir, { channel: "production", port: 51010, instance: "p" });
+    let release!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const peers = createPeerPorts({ dir, self: "nightly", probe: async () => { await gate; return { app: "Jav Design", channel: "production", instance: "p" }; } });
+    peers.start();
+    let done = false;
+    const waiting = peers.ready().then(() => { done = true; });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(done, false);
+    release();
+    await waiting;
+    assert.deepEqual(peers.ports(), [51010]);
+    peers.stop();
   } finally { rmSync(join(dir, ".."), { recursive: true, force: true }); }
 });

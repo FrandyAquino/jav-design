@@ -2,8 +2,9 @@
  * Instalación local de la app de macOS (decisiones puras, probadas en tests/scripts/desktopInstall.test.ts).
  * El script `install-desktop.ts` ejecuta los pasos; aquí solo se decide qué se toca y en qué orden.
  */
-import { closeSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
-import { basename, isAbsolute, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { closeSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
 import { channelFromArgs, channelIdentity, withoutChannel, type DesktopChannel } from "../desktop/channel.ts";
 import type { NativeProcessRow } from "./sprint15/nativeProcesses.ts";
 
@@ -58,7 +59,12 @@ export function receiptProblem(receipt: Record<string, unknown>, expected: { cha
 }
 
 // ── Instalación transaccional ────────────────────────────────────────
-
+//
+// Tres reglas: (1) el candado es un archivo publicado de forma atómica (escrito completo con otro nombre y enlazado
+// en exclusiva) que solo se recupera si es de este usuario y su proceso ya no existe; (2) antes de mover nada se
+// escribe un registro de la transacción con la huella (dev/ino/birthtimeNs) de cada carpeta, y la recuperación solo
+// restaura o borra lo que coincide con él; (3) nada se borra en su sitio: primero se renombra a un nombre privado de
+// este intento, se comprueba allí su huella y solo entonces se borra; si no es nuestro, vuelve a su sitio o se deja.
 
 export type InstallStep = "locked" | "staged" | "verified" | "moved-previous" | "placed" | "done";
 
@@ -72,7 +78,6 @@ export interface InstallDeps {
   running(target: string): boolean;
   /** Pruebas: se llama tras cada paso; puede terminar el proceso para simular una interrupción. */
   step?(name: InstallStep): void;
-  now?(): number;
   pid?: number;
   alive?(pid: number): boolean;
 }
@@ -103,116 +108,212 @@ function assertAppDir(path: string, what: string) {
   return s;
 }
 
+const enc = (id: DirIdentity | null) => (id ? { dev: String(id.dev), ino: String(id.ino), birthtimeNs: String(id.birthtimeNs) } : null);
+const dec = (v: unknown): DirIdentity | null => {
+  const o = v as { dev?: unknown; ino?: unknown; birthtimeNs?: unknown } | null;
+  if (!o || typeof o.dev !== "string" || typeof o.ino !== "string" || typeof o.birthtimeNs !== "string") return null;
+  try { return { dev: BigInt(o.dev), ino: BigInt(o.ino), birthtimeNs: BigInt(o.birthtimeNs) }; } catch { return null; }
+};
+
 /** Carpeta de destino real (sin enlaces) y nombres del canal dentro de ella. */
-function canonicalPlan(channel: DesktopChannel, dest: string, stamp: string) {
+function canonicalPlan(channel: DesktopChannel, dest: string, attempt: string) {
   const real = realpathSync(dest);
   if (!lstatSync(real).isDirectory()) throw new Error(`${dest} no es una carpeta.`);
-  const plan = installPlan(channel, real, stamp);
-  return { ...plan, dest: real, lock: join(real, `.${plan.productName}.app.install-lock`) };
-}
-
-const stampPid = (name: string) => Number(/-(\d+)$/.exec(name)?.[1] ?? NaN);
-
-/**
- * Candado por destino canónico: un directorio creado de forma atómica con el PID dueño. Un candado de un proceso que
- * ya no existe se recupera; uno vivo hace fallar la instalación sin tocar nada.
- */
-function acquireLock(lock: string, pid: number, alive: (pid: number) => boolean) {
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      mkdirSync(lock, { mode: 0o700 });
-      const fd = openSync(join(lock, "owner"), "wx", 0o600);
-      try { writeSync(fd, String(pid)); } finally { closeSync(fd); }
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      const s = lstatSync(lock);
-      if (s.isSymbolicLink() || !s.isDirectory()) throw new Error(`El candado ${lock} no es válido. No se toca.`, { cause: error });
-      let owner = NaN;
-      try { owner = Number(readFileSync(join(lock, "owner"), "utf8")); } catch { /* sin dueño legible */ }
-      if (Number.isInteger(owner) && owner > 0 && alive(owner)) throw new Error(`Otra instalación (PID ${owner}) está en curso para ${basename(lock)}.`, { cause: error });
-      // Sin dueño legible: solo se recupera si el candado tiene más de un minuto (pudo crearse justo ahora).
-      if (!Number.isInteger(owner) && Date.now() - s.mtimeMs < 60_000) throw new Error(`Otra instalación está empezando para ${basename(lock)}.`, { cause: error });
-      rmSync(lock, { recursive: true, force: true });
-    }
-  }
-  throw new Error("No se pudo obtener el candado de instalación.");
-}
-
-function releaseLock(lock: string, pid: number) {
-  try { if (readFileSync(join(lock, "owner"), "utf8") === String(pid)) rmSync(lock, { recursive: true, force: true }); } catch { /* ya no es nuestro */ }
-}
-
-/**
- * Recuperación de un intento interrumpido (con el candado tomado): si falta la app y hay una versión anterior
- * apartada, vuelve a su sitio; las copias temporales y anteriores de procesos muertos se retiran.
- */
-export function recoverInstall(channel: DesktopChannel, dest: string, alive: (pid: number) => boolean = isAlive): string[] {
-  const plan = canonicalPlan(channel, dest, "x");
+  const plan = installPlan(channel, real, attempt);
   const app = `${plan.productName}.app`;
-  const actions: string[] = [];
-  const leftovers = readdirSync(plan.dest).filter((n) => n.startsWith(`.${app}.installing-`) || n.startsWith(`.${app}.previous-`));
-  const dead = leftovers.filter((n) => !alive(stampPid(n)));
-  if (!lstatOrNull(plan.target)) {
-    const previous = dead.filter((n) => n.includes(".previous-")).sort().at(-1);
-    if (previous) {
-      assertAppDir(join(plan.dest, previous), "La versión anterior");
-      renameSync(join(plan.dest, previous), plan.target);
-      actions.push(`restaurada ${previous}`);
-    }
-  } else assertAppDir(plan.target, "La app instalada");
-  for (const name of dead) {
-    const path = join(plan.dest, name);
-    if (!lstatOrNull(path)) continue;
-    assertAppDir(path, "Un resto de instalación");
-    rmSync(path, { recursive: true, force: true });
-    actions.push(`retirado ${name}`);
+  return {
+    ...plan, dest: real, attempt,
+    lock: join(real, `.${app}.install-lock`),
+    record: join(real, `.${app}.install-txn.json`),
+    trash: (n: number) => join(real, `.${app}.trash-${attempt}-${n}`),
+  };
+}
+type Plan = ReturnType<typeof canonicalPlan>;
+
+function writeAtomic(path: string, content: string, attempt: string, exclusive: boolean) {
+  const tmp = `${path}.${attempt}.tmp`;
+  const fd = openSync(tmp, "wx", 0o600);
+  try { writeSync(fd, content); } finally { closeSync(fd); }
+  try {
+    // Exclusivo: `link` falla si el nombre ya existe; así nunca hay un candado visible a medio escribir.
+    if (exclusive) linkSync(tmp, path); else renameSync(tmp, path);
+  } finally { rmSync(tmp, { force: true }); }
+}
+
+interface LockOwner { attempt: string; pid: number; uid: number }
+
+function readLock(lock: string): LockOwner | null {
+  try {
+    const s = lstatSync(lock);
+    if (!s.isFile() || s.size > 1024) return null;
+    const v = JSON.parse(readFileSync(lock, "utf8")) as Partial<LockOwner>;
+    if (typeof v.attempt !== "string" || !Number.isInteger(v.pid) || v.pid! <= 0 || !Number.isInteger(v.uid)) return null;
+    return v as LockOwner;
+  } catch { return null; }
+}
+
+/** Candado por destino canónico. Vacío, ilegible, de otro usuario o de un proceso vivo: ocupado, sin tocarlo. */
+function acquireLock(plan: Plan, pid: number, alive: (pid: number) => boolean) {
+  const me: LockOwner = { attempt: plan.attempt, pid, uid: process.getuid?.() ?? -1 };
+  const busy = (why: string) => new Error(`${why} Si no hay ninguna instalación en curso, revisa y borra a mano ${plan.lock}.`);
+  for (let tries = 0; tries < 2; tries++) {
+    try { writeAtomic(plan.lock, JSON.stringify(me), plan.attempt, true); return; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    const owner = readLock(plan.lock);
+    if (!owner) throw busy("El candado de instalación existe pero no tiene un dueño legible.");
+    if (owner.uid !== me.uid) throw busy(`El candado de instalación es de otro usuario (uid ${owner.uid}).`);
+    if (alive(owner.pid)) throw busy(`Otra instalación (PID ${owner.pid}) está en curso.`);
+    // Dueño muerto: se retira solo si sigue siendo ese mismo candado (renombrado a un nombre privado y releído).
+    const stale = plan.trash(900 + tries);
+    renameSync(plan.lock, stale);
+    const moved = readLock(stale);
+    if (moved?.attempt !== owner.attempt) { renameSync(stale, plan.lock); throw busy("El candado cambió mientras se comprobaba."); }
+    rmSync(stale, { force: true });
   }
-  return actions;
+  throw busy("No se pudo obtener el candado de instalación.");
+}
+
+function releaseLock(plan: Plan) {
+  if (readLock(plan.lock)?.attempt === plan.attempt) rmSync(plan.lock, { force: true });
+}
+
+interface TxnRecord {
+  attempt: string; phase: "staging" | "ready"; target: string; previous: string; staging: string;
+  ids: { target: DirIdentity | null; staging: DirIdentity | null };
+}
+
+function writeRecord(plan: Plan, r: TxnRecord) {
+  writeAtomic(plan.record, JSON.stringify({ ...r, ids: { target: enc(r.ids.target), staging: enc(r.ids.staging) } }), plan.attempt, false);
+}
+
+function readRecord(plan: Plan): TxnRecord | "invalid" | null {
+  const s = lstatOrNull(plan.record);
+  if (!s) return null;
+  try {
+    if (!s.isFile() || s.size > 8192) return "invalid";
+    const v = JSON.parse(readFileSync(plan.record, "utf8")) as Record<string, unknown>;
+    const ids = v.ids as { target?: unknown; staging?: unknown } | undefined;
+    const paths = [v.target, v.previous, v.staging];
+    // Solo rutas dentro de este destino y con los nombres de este canal.
+    if (typeof v.attempt !== "string" || (v.phase !== "staging" && v.phase !== "ready") || v.target !== plan.target ||
+        !paths.every((x) => typeof x === "string" && x.startsWith(`${plan.dest}/.${plan.productName}.app.`) || x === plan.target)) return "invalid";
+    return { attempt: v.attempt, phase: v.phase, target: plan.target, previous: v.previous as string, staging: v.staging as string,
+      ids: { target: dec(ids?.target), staging: dec(ids?.staging) } };
+  } catch { return "invalid"; }
+}
+
+/**
+ * Borra `path` solo si es `expected`: primero lo aparta con un nombre privado de este intento, comprueba allí la
+ * huella y borra. Si no coincide, lo devuelve a su sitio (si sigue libre) o lo deja apartado, y lo dice.
+ */
+function deleteOwned(plan: Plan, path: string, expected: DirIdentity | null, notes: string[], n: number): boolean {
+  if (!expected || !lstatOrNull(path)) return false;
+  assertAppDir(path, "La carpeta a retirar");
+  const aside = plan.trash(n);
+  renameSync(path, aside);
+  if (sameDir(identityOf(aside), expected)) { rmSync(aside, { recursive: true, force: true }); return true; }
+  if (!lstatOrNull(path)) { renameSync(aside, path); notes.push(`${path} no es de esta instalación; se dejó en su sitio`); }
+  else notes.push(`${path} no es de esta instalación; quedó apartada en ${aside}`);
+  return false;
+}
+
+/**
+ * Recupera un intento interrumpido según su registro (con el candado tomado). Solo restaura o borra carpetas cuya
+ * huella coincide; lo ambiguo se deja y se nombra. Devuelve lo hecho y lo que requiere revisión manual.
+ */
+export function recoverInstall(channel: DesktopChannel, dest: string, attempt = `recover-${process.pid}-${Date.now()}`) {
+  const plan = canonicalPlan(channel, dest, attempt);
+  const done: string[] = [];
+  const ambiguous: string[] = [];
+  const r = readRecord(plan);
+  if (r === null) return { done, ambiguous };
+  if (r === "invalid") throw new Error(`El registro de instalación ${plan.record} no es válido. Revísalo y bórralo a mano.`);
+  const target = identityOf(plan.target);
+  const previous = identityOf(r.previous);
+  const staging = identityOf(r.staging);
+  if (r.phase === "staging") {
+    // Aún no se movió nada: la copia registrada se retira; una sin huella (muerte durante la copia) se deja y se nombra.
+    if (staging && r.ids.staging) { if (deleteOwned(plan, r.staging, r.ids.staging, ambiguous, 11)) done.push(`retirada la copia ${r.staging}`); }
+    else if (staging) ambiguous.push(`${r.staging} (copia sin huella de un intento interrumpido)`);
+  } else if (target && sameDir(target, r.ids.staging)) {
+    // La nueva ya está puesta: la anterior, si es la registrada, sobra.
+    if (previous) { if (deleteOwned(plan, r.previous, r.ids.target, ambiguous, 12)) done.push(`retirada la versión anterior ${r.previous}`); }
+  } else if (!target && previous && sameDir(previous, r.ids.target)) {
+    renameSync(r.previous, plan.target);
+    done.push(`restaurada la versión anterior desde ${r.previous}`);
+    if (staging && deleteOwned(plan, r.staging, r.ids.staging, ambiguous, 13)) done.push(`retirada la copia ${r.staging}`);
+  } else if (target && sameDir(target, r.ids.target)) {
+    // No llegó a moverse la anterior: solo sobra la copia registrada.
+    if (staging && deleteOwned(plan, r.staging, r.ids.staging, ambiguous, 14)) done.push(`retirada la copia ${r.staging}`);
+  } else if (!target && !previous && !r.ids.target && staging && sameDir(staging, r.ids.staging)) {
+    // Primera instalación interrumpida antes de colocar la copia verificada: se retira la copia.
+    if (deleteOwned(plan, r.staging, r.ids.staging, ambiguous, 15)) done.push(`retirada la copia ${r.staging}`);
+  } else {
+    for (const [path, id] of [[plan.target, target], [r.previous, previous], [r.staging, staging]] as const) if (id) ambiguous.push(path);
+    if (!ambiguous.length) ambiguous.push(`${plan.target} (falta y no hay ninguna versión registrada que restaurar)`);
+    throw new Error(`Estado de instalación ambiguo; no se tocó nada. Revisa: ${ambiguous.join(", ")} y el registro ${plan.record}.`);
+  }
+  rmSync(plan.record, { force: true });
+  return { done, ambiguous };
 }
 
 /** Instala `artifact` en `dest` para `channel`. Devuelve si reemplazó una versión anterior y lo recuperado. */
 export function runInstall(channel: DesktopChannel, artifact: string, dest: string, expectedHash: string, deps: InstallDeps) {
   const pid = deps.pid ?? process.pid;
-  const alive = deps.alive ?? isAlive;
-  const plan = canonicalPlan(channel, dest, `${(deps.now ?? Date.now)()}-${pid}`);
+  const plan = canonicalPlan(channel, dest, `${Date.now()}-${pid}-${randomUUID().slice(0, 8)}`);
   const step = deps.step ?? (() => {});
-  acquireLock(plan.lock, pid, alive);
+  acquireLock(plan, pid, deps.alive ?? isAlive);
+  const notes: string[] = [];
+  let recordWritten = false;
   try {
     step("locked");
-    const recovered = recoverInstall(channel, plan.dest, alive);
+    const recovered = recoverInstall(channel, plan.dest, plan.attempt);
     assertAppDir(plan.target, "La app instalada");
     if (lstatOrNull(plan.staging) || lstatOrNull(plan.previous)) throw new Error("La ruta temporal ya existe. No se toca.");
     if (deps.running(plan.target)) throw new Error(`${plan.productName} está abierta. Ciérrala normalmente y vuelve a instalar.`);
+    const record: TxnRecord = { attempt: plan.attempt, phase: "staging", target: plan.target, previous: plan.previous, staging: plan.staging, ids: { target: identityOf(plan.target), staging: null } };
+    writeRecord(plan, record);
+    recordWritten = true;
     deps.copy(artifact, plan.staging);
-    const staged = assertAppDir(plan.staging, "La copia") && identityOf(plan.staging);
-    if (!staged) throw new Error("La copia no se creó.");
+    if (!assertAppDir(plan.staging, "La copia")) throw new Error("La copia no se creó.");
+    // Huella de la copia (aún sin verificar) en el registro: así un intento interrumpido puede retirarla con certeza.
+    record.ids.staging = identityOf(plan.staging);
+    writeRecord(plan, record);
     step("staged");
     if (deps.hash(plan.staging) !== expectedHash) throw new Error("La copia no coincide con el artefacto.");
     deps.verify(plan.staging);
+    record.phase = "ready";
+    writeRecord(plan, record);
     step("verified");
     if (deps.running(plan.target)) throw new Error(`${plan.productName} se abrió durante la copia. No se cambió nada.`);
     let moved = false;
-    let placed = false;
     try {
       if (lstatOrNull(plan.target)) { renameSync(plan.target, plan.previous); moved = true; step("moved-previous"); }
       renameSync(plan.staging, plan.target);
-      placed = true;
       step("placed");
       if (deps.hash(plan.target) !== expectedHash) throw new Error("La app instalada no coincide con el artefacto.");
       deps.verify(plan.target);
     } catch (error) {
-      // Solo se retira la app si sigue siendo la copia de este intento (`sameDir`), y la anterior vuelve a su sitio.
-      if (placed && sameDir(identityOf(plan.target), staged)) rmSync(plan.target, { recursive: true, force: true });
-      if (moved && lstatOrNull(plan.previous) && !lstatOrNull(plan.target)) renameSync(plan.previous, plan.target);
+      // Se retira la app colocada solo si es la copia registrada; la anterior vuelve si es la registrada y hay sitio.
+      deleteOwned(plan, plan.target, record.ids.staging, notes, 1);
+      if (moved && !lstatOrNull(plan.target) && sameDir(identityOf(plan.previous), record.ids.target)) renameSync(plan.previous, plan.target);
+      if (notes.length && error instanceof Error) error.message += ` (${notes.join("; ")})`;
       throw error;
     }
-    if (moved) rmSync(plan.previous, { recursive: true, force: true });
+    if (moved) deleteOwned(plan, plan.previous, record.ids.target, notes, 2);
+    rmSync(plan.record, { force: true });
+    recordWritten = false;
     step("done");
-    return { target: plan.target, replacedPrevious: moved, recovered };
+    return { target: plan.target, replacedPrevious: moved, recovered: recovered.done, review: [...recovered.ambiguous, ...notes] };
   } finally {
-    const s = lstatOrNull(plan.staging);
-    if (s && s.isDirectory() && !s.isSymbolicLink()) rmSync(plan.staging, { recursive: true, force: true });
-    releaseLock(plan.lock, pid);
+    // La copia temporal, si sigue ahí, solo se retira si es la registrada de este intento.
+    if (recordWritten) {
+      const r = readRecord(plan);
+      if (r && r !== "invalid" && r.attempt === plan.attempt) {
+        if (r.ids.staging) deleteOwned(plan, plan.staging, r.ids.staging, notes, 3);
+        if (!lstatOrNull(plan.staging) && (lstatOrNull(plan.target) || !r.ids.target)) rmSync(plan.record, { force: true });
+      }
+    }
+    releaseLock(plan);
   }
 }

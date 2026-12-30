@@ -197,9 +197,6 @@ async function startServer() {
     JAV_INSTANCE_ID: instanceId,
     JAV_DESKTOP_CHANNEL: identity.channel,
     JAV_MCP_SERVER_NAME: identity.mcpServerName,
-    // Nightly: exportaciones y carpeta de trabajo de los agentes propias (producción conserva las de siempre).
-    ...(paths.exports ? { JAV_EXPORT_ROOT: paths.exports } : {}),
-    ...(paths.agentWorkdir ? { JAV_AGENT_WORKDIR: paths.agentWorkdir } : {}),
     JAV_BUILD_ID,
     JAV_DESKTOP_PID: String(process.pid),
     JAV_NATIVE_RENDERER_ID: rendererId,
@@ -804,6 +801,8 @@ if (!app.requestSingleInstanceLock({ ...secondInstanceData(process.argv, process
         catch (err) { console.warn("[jav] No se pudo anunciar el puerto del canal:", err instanceof Error ? err.message : err); }
       }
       peerPorts.start();
+      // La vista de captura (navegación a loopback) no se crea hasta conocer el puerto vivo del otro canal.
+      await peerPorts.ready();
       reportStartup("server-ready");
       buildMenu();
       await createWindow();

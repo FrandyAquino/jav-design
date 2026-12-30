@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { NATIVE_EDIT_SCOPE } from "../desktop/editScope.ts";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { arch, platform, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -28,6 +28,7 @@ import { unpackedDir } from "./desktop-config.ts";
 import { channelFromArgs, channelIdentity } from "../desktop/channel.ts";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
 import { manifestChannel, readBuildManifest } from "./desktopBuild.ts";
+import { readChannelPort } from "../src/server/web/channelPorts.ts";
 import { waitForDesktop } from "./desktopRebuild.ts";
 import { STARTUP_MESSAGES, startupStatus, type DesktopStartup } from "../desktop/startup.ts";
 import { assertSafePorts } from "./safePorts.ts";
@@ -133,6 +134,8 @@ const dirs = Object.fromEntries(
   ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox", "agent", "channels"].map((d) => [d, join(tmp, d)]),
 ) as Record<"docs" | "userData" | "private" | "fonts" | "skills" | "models" | "downloads" | "exports" | "inbox" | "agent" | "channels", string>;
 for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
+// Carpeta privada como la real (`channelPorts.ts` exige 0700): si no, la app no publica su puerto.
+await chmod(dirs.channels, 0o700);
 // Snapshots incrustan sus fuentes: la caché temporal empieza vacía y el servidor pide a Google Fonts solo lo que use el
 // documento (Inter). `--offline-fonts` lo impide (el snapshot fallará sin la fuente en caché).
 const fontsOffline = argv.includes("--offline-fonts");
@@ -256,10 +259,13 @@ try {
   const app = launch([first]);
   let cdp = await editorPage();
   report.firstWindowMs = Math.round(performance.now() - t0);
-  const channelHealth = (await (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2000) })).json()) as { channel?: string };
+  const channelHealth = (await (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2000) })).json()) as { channel?: string; instance?: string };
   assert.equal(channelHealth.channel, channel, "el servidor debe ser del canal del paquete");
   const title = await cdp.eval<string>("document.title");
-  report.channel = { channel, product: PRODUCT_NAME, serverChannel: channelHealth.channel, title };
+  // La app publica su puerto vivo para el otro canal (descriptor privado verificado por instancia).
+  const published = readChannelPort(dirs.channels, channel);
+  assert.ok(published && published.port === port && published.instance === channelHealth.instance, `descriptor del canal: ${JSON.stringify(published)}`);
+  report.channel = { channel, product: PRODUCT_NAME, serverChannel: channelHealth.channel, title, descriptor: { port: published.port } };
   const prefs = await cdp.eval<{ req: string; node: boolean }>("({ req: typeof require, node: typeof process })");
   assert.deepEqual(prefs, { req: "undefined", node: "undefined" }, "el editor no debe tener Node");
   const docs1 = await until("documento del primer arranque", async () => {
