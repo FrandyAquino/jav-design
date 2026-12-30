@@ -148,4 +148,3 @@ export const loadPresets = (): PresetStore => { try { return readPresetStore(sto
 export function storePresets(s: PresetStore): boolean {
   try { const st = storage(); if (!st) return false; if (s.presets.length) st.setItem(PRESET_KEY, writePresetStore(s)); else st.removeItem(PRESET_KEY); return true; } catch { return false; }
 }
-
