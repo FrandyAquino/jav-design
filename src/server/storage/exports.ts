@@ -1,6 +1,6 @@
 import { constants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
-import { homedir } from "node:os";
+import { channelDirs } from "../channelHome.ts";
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 /**
@@ -12,7 +12,15 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
  *   carpetas o archivos ocultos (~/.ssh, ~/.zshrc…), con extensión fija y sin pisar archivos
  *   que no generó Jav Design salvo `overwrite: true`.
  */
-export const EXPORT_ROOT = join(homedir(), ".jav-design", "exports");
+export const EXPORT_ROOT = exportRootOf(process.env);
+
+/**
+ * Raíz de exportación del canal del paquete (`channelHome.ts`): Nightly escribe en `~/.jav-design-nightly/exports`
+ * también desde un cliente MCP externo. `JAV_EXPORT_ROOT` solo como sustitución explícita y absoluta.
+ */
+export function exportRootOf(env: NodeJS.ProcessEnv): string {
+  return channelDirs(env).exports;
+}
 
 /** Marcas que llevan los archivos generados por Jav Design (se pueden reemplazar sin preguntar). */
 export const GENERATED_MARKERS = ["Generado por Jav Design", "generado por Jav Design", 'content="Jav Design"'];

@@ -58,7 +58,7 @@ import { createAccessPolicy } from "./http/access.ts";
 import { createModelStore, defaultModelsDir } from "./http/models.ts";
 import { createHttpHandler } from "./http/router.ts";
 import { createMcpRegistration } from "./mcpRegistration.ts";
-import { mcpDirectory } from "./mcpInstance.ts";
+import { mcpDirectory, packagedMcpLaunch } from "./mcpInstance.ts";
 import { webMcpLaunch } from "./mcpWeb.ts";
 import { createHomeSummaryRpc } from "./api/homeSummary.ts";
 import { HomeIndex } from "./storage/homeIndex.ts";
@@ -79,6 +79,9 @@ import { createCaptureHistory, createDesktopCaptureHistory } from "./web/capture
 import { findChrome } from "./web/chrome.ts";
 import { createHeadedCaptureSession } from "./web/headedSource.ts";
 import { livePorts } from "./web/livePorts.ts";
+import { JAV_APP_PORTS } from "../core/web/urlPolicy.ts";
+import { channelDirs, explicitDir } from "./channelHome.ts";
+import { channelsDirOf, createPeerPorts, type ChannelName } from "./web/channelPorts.ts";
 import { createDesktopBridge, routeUpgrades } from "./web/desktopBridge.ts";
 import { createDesktopCaptureSession } from "./web/desktopSource.ts";
 
@@ -136,12 +139,20 @@ const checkpoints = createCheckpointRecorder({
 const packagedMcp = import.meta.url.endsWith("/server.mjs") && process.env.JAV_MCP_BUNDLE;
 const registeredMcp = packagedMcp
     ? // Dentro de Electron: el propio ejecutable hace de Node.
-      { command: process.execPath, args: [packagedMcp], env: { ELECTRON_RUN_AS_NODE: "1" } }
+      packagedMcpLaunch(process.execPath, packagedMcp)
     : { command: process.execPath, args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./mcp.ts", import.meta.url))] };
 // Solo los turnos locales usan el artefacto. El registro externo conserva la identidad de su lanzador.
 const prepareMcp = process.argv.includes("--prepare-mcp");
-const agentMcp = !packagedMcp && DEV_PORT === null && (prepareMcp || process.argv.includes("--web-mcp"))
+const sharedAgentMcp = !packagedMcp && DEV_PORT === null && (prepareMcp || process.argv.includes("--web-mcp"))
   ? await webMcpLaunch(undefined, prepareMcp) ?? registeredMcp : registeredMcp;
+// Nightly separa exportaciones y carpeta de trabajo de los agentes (`desktop/channel.ts`). La raíz de exportación
+// llega al MCP del chat por su entorno; el lanzador registrado (`registeredMcp`) no cambia: es su identidad.
+// El MCP del chat deriva su raíz del paquete; solo una sustitución explícita (pruebas) se le pasa por su entorno.
+const exportRoot = explicitDir(process.env, "JAV_EXPORT_ROOT");
+const agentMcp = exportRoot
+  ? { ...sharedAgentMcp, env: { ...sharedAgentMcp.env, JAV_EXPORT_ROOT: exportRoot } } : sharedAgentMcp;
+// Carpeta de trabajo del canal del paquete (o `JAV_AGENT_WORKDIR` absoluta); una sustitución no válida detiene el arranque.
+const agentWorkdir = channelDirs(process.env).agentWorkdir;
 const mcpRegistration = createMcpRegistration({
   privateDir: mcpDirectory(privateDirOf(process.env), packagedMcp ? "desktop" : "source", process.env.JAV_PRIVATE_DIR),
   instance: process.env.JAV_INSTANCE_ID, launch: registeredMcp,
@@ -153,7 +164,7 @@ const apiRuntime = createApiRuntime({
   http: createApiHttp({ javPorts: () => CONFIGURED_PORTS }),
   tools: createMcpToolSession,
   mcp: agentMcp,
-  cwd: join(homedir(), ".jav-design", "agent"),
+  cwd: agentWorkdir,
 });
 const homeIndex = new HomeIndex(store, privateDirOf(process.env));
 const hub = new EditorHub(store, IDE_HISTORY ? undefined : () => homeIndex.listForEditor());
@@ -161,6 +172,7 @@ const agents = new AgentRunner(store.dir, {
   traceCommits: process.env.JAV_AGENT_TRACE === "1",
   cliInactivityMs: Number(process.env.JAV_CLI_INACTIVITY_MS ?? 0),
   port: JAV_PORT,
+  workdir: agentWorkdir,
   mcp: agentMcp,
   api: apiRuntime,
   attachments,
@@ -236,9 +248,16 @@ const launcher = createLauncher({
 // Importar una web (spec 025 · D4, D9, S12): `JAV_WEB_IMPORT`, `JAV_WEB_IMPORT_PRIVATE` y `CHROME_PATH` solo se
 // leen aquí, del entorno del servidor. Puertos de Jav prohibidos: los fijos, JAV_PORT, JAV_DEV_PORT (aunque no
 // sea modo dev) y el real en el que escucha el servidor (la app de escritorio usa uno libre).
+// El puerto vivo y verificado de la otra app de escritorio (producción/Nightly), aunque haya caído a uno libre.
+const ownChannel = process.env.JAV_DESKTOP_CHANNEL === "nightly" || process.env.JAV_DESKTOP_CHANNEL === "production"
+  ? process.env.JAV_DESKTOP_CHANNEL as ChannelName : null;
+const peerPorts = createPeerPorts({ dir: channelsDirOf(process.env), self: ownChannel });
+peerPorts.start();
+// Primer descubrimiento antes de escuchar: ninguna importación ni captura empieza sin conocer el puerto del otro canal.
+await peerPorts.ready();
 const webPorts = (): number[] => {
   const address = server.address();
-  return address && typeof address === "object" ? [...CONFIGURED_PORTS, address.port] : [...CONFIGURED_PORTS];
+  return [...CONFIGURED_PORTS, ...peerPorts.ports(), ...(address && typeof address === "object" ? [address.port] : [])];
 };
 const webPolicy = createNetPolicy({ javPorts: webPorts, allowPrivate: process.env.JAV_WEB_IMPORT_PRIVATE === "1" });
 // Spec 066 · D5: `JAV_WEB_EXTRACTOR=v1|v2|auto` (desconocido = `auto`) también solo de aquí; `v1` apaga v2 sin
@@ -313,7 +332,8 @@ const captureEnabled = process.env.JAV_WEB_IMPORT !== "0";
 // El navegador de captura solo protege los puertos donde escucha Jav (sin el 5173 fijo: es el Vite de la persona).
 const liveJavPorts = livePorts(() => {
   const address = server.address();
-  return [JAV_PORT, ...(DEV_PORT === null ? [] : [DEV_PORT]), ...(address && typeof address === "object" ? [address.port] : [])];
+  // También los puertos preferidos de las apps de producción y Nightly: una no puede capturar a la otra.
+  return [JAV_PORT, ...JAV_APP_PORTS, ...peerPorts.ports(), ...(DEV_PORT === null ? [] : [DEV_PORT]), ...(address && typeof address === "object" ? [address.port] : [])];
 });
 const captureSettings = captureEnabled ? await createLiveCaptureSettings(createCaptureSettingsFile(privateDirOf(process.env))) : null;
 // El historial de Electron pertenece a su perfil. Las pestañas web siguen con su historial en memoria.

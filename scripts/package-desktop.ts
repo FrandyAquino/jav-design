@@ -5,6 +5,7 @@
  *   npx tsx scripts/package-desktop.ts --os mac --arch x64  → otro destino (compilación cruzada: NO es validación)
  *   npx tsx scripts/package-desktop.ts --target dmg         → otro formato del mismo sistema
  *   npx tsx scripts/package-desktop.ts --config-only        → solo escribe y valida build/desktop/electron-builder.json
+ *   npx tsx scripts/package-desktop.ts --channel nightly    → «Jav Design Nightly» desde build/desktop-nightly en release-nightly/
  *
  * Requiere `vite build` y `tsx scripts/build-desktop.ts` antes. En macOS firma ad hoc cada `.app` resultante (sin
  * identidad: no está notarizada) y comprueba la firma. Las compilaciones para otro sistema o arquitectura se
@@ -16,8 +17,9 @@ import { extractFile } from "@electron/asar";
 import { arch as hostArch, platform as hostPlatform } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DESKTOP_MATRIX, PRODUCT_NAME, desktopBuilderConfig, unpackedDir, type DesktopArch, type DesktopOs } from "./desktop-config.ts";
-import { hashTree, readBuildManifest } from "./desktopBuild.ts";
+import { DESKTOP_MATRIX, desktopBuilderConfig, unpackedDir, type DesktopArch, type DesktopOs } from "./desktop-config.ts";
+import { hashTree, manifestChannel, readBuildManifest } from "./desktopBuild.ts";
+import { channelFromArgs, channelIdentity } from "../desktop/channel.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const args = process.argv.slice(2);
@@ -33,12 +35,16 @@ const target = flag("target") ?? "dir";
 if (!DESKTOP_MATRIX[os]) throw new Error(`--os debe ser mac, win o linux`);
 if (!DESKTOP_MATRIX[os].archs.includes(arch)) throw new Error(`--arch ${arch} no está en la matriz de ${os}`);
 if (!DESKTOP_MATRIX[os].targets.includes(target)) throw new Error(`--target ${target} no está en la matriz de ${os}`);
+const channel = channelFromArgs(args);
+const id = channelIdentity(channel);
+const PRODUCT_NAME = id.productName;
+const BUILD = id.buildDir;
 const cross = os !== hostOs || arch !== (hostArch() === "arm64" ? "arm64" : "x64");
 
-const configFile = join(ROOT, "build", "desktop", "electron-builder.json");
-mkdirSync(join(ROOT, "build", "desktop"), { recursive: true });
-const config = desktopBuilderConfig();
-const nativeDriver = "build/desktop/server/node_modules/@libsql";
+const configFile = join(ROOT, BUILD, "electron-builder.json");
+mkdirSync(join(ROOT, BUILD), { recursive: true });
+const config = desktopBuilderConfig(channel);
+const nativeDriver = `${BUILD}/server/node_modules/@libsql`;
 if (existsSync(join(ROOT, nativeDriver))) config.extraResources.push({ from: nativeDriver, to: "server/node_modules/@libsql", filter: ["**/*"] });
 writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
 
@@ -56,11 +62,12 @@ if (!targets.some(name => existsSync(join(ROOT, nativeDriver, name, "index.node"
 }
 
 // `webSnapshotWorker.mjs` junto a `server.mjs`: sin él la captura web cae siempre a v1 (`workerUnavailable`, spec 066).
-for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, "build", "desktop", "main.cjs"), join(ROOT, "build", "desktop", "server", "server.mjs"), join(ROOT, "build", "desktop", "server", "webSnapshotWorker.mjs")]) {
-  if (!existsSync(need)) throw new Error(`falta ${need}: ejecuta antes \`vite build\` y \`tsx scripts/build-desktop.ts\``);
+for (const need of [join(ROOT, "dist", "index.html"), join(ROOT, BUILD, "main.cjs"), join(ROOT, BUILD, "server", "server.mjs"), join(ROOT, BUILD, "server", "webSnapshotWorker.mjs")]) {
+  if (!existsSync(need)) throw new Error(`falta ${need}: ejecuta antes \`vite build\` y \`tsx scripts/build-desktop.ts --channel ${channel}\``);
 }
-const identity = readBuildManifest(join(ROOT, "build/desktop/build-identity.json"));
-if (hashTree(join(ROOT, "dist")) !== identity.hashes.editor || hashTree(join(ROOT, "build/desktop/server")) !== identity.hashes.server || hashTree(join(ROOT, "build/desktop/main.cjs")) !== identity.hashes.main) {
+const identity = readBuildManifest(join(ROOT, BUILD, "build-identity.json"));
+if (manifestChannel(identity) !== channel) throw new Error(`${BUILD} es del canal ${manifestChannel(identity)}, no de ${channel}.`);
+if (hashTree(join(ROOT, "dist")) !== identity.hashes.editor || hashTree(join(ROOT, BUILD, "server")) !== identity.hashes.server || hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main) {
   throw new Error("Los recursos cambiaron después del build. Ejecuta desktop:build de nuevo.");
 }
 
@@ -73,10 +80,10 @@ await build({
   publish: "never",
 });
 
-const out = join(ROOT, "release", unpackedDir(os, arch));
+const out = join(ROOT, id.releaseDir, unpackedDir(os, arch));
 const resources = os === "mac" ? join(out, `${PRODUCT_NAME}.app`, "Contents", "Resources") : join(out, "resources");
 if (readBuildManifest(join(resources, "build-identity.json")).buildId !== identity.buildId || hashTree(join(resources, "editor")) !== identity.hashes.editor || hashTree(join(resources, "server")) !== identity.hashes.server ||
-  hashTree(join(ROOT, "build/desktop/main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), "build/desktop/main.cjs").equals(readFileSync(join(ROOT, "build/desktop/main.cjs")))) {
+  hashTree(join(ROOT, BUILD, "main.cjs")) !== identity.hashes.main || !extractFile(join(resources, "app.asar"), `${BUILD}/main.cjs`).equals(readFileSync(join(ROOT, BUILD, "main.cjs")))) {
   throw new Error("Los recursos empaquetados no coinciden con la identidad del build.");
 }
 for (const file of ["webSnapshotWorker.mjs", "node_modules/esbuild-wasm/esbuild.wasm", "node_modules/esbuild-wasm/lib/browser.js", "node_modules/tailwindcss/package.json", "node_modules/tailwindcss/dist/lib.mjs", "registry-runtime.js", "registry-font.css", "registry-tailwind.css"]) {
@@ -92,6 +99,6 @@ if (os === "mac" && hostOs === "mac") {
   }
 }
 const artifact = os === "mac" ? join(out, `${PRODUCT_NAME}.app`) : out;
-writeFileSync(join(ROOT, "release", `${unpackedDir(os, arch)}-receipt.json`), `${JSON.stringify({ ...identity, artifact, artifactHash: hashTree(artifact), os, arch, target, cross, signingVerified: os === "mac" && hostOs === "mac", nativeValidated: false }, null, 2)}\n`);
-console.log(JSON.stringify({ os, arch, target, output: out, cross, nativeValidated: false }, null, 2));
+writeFileSync(join(ROOT, id.releaseDir, `${unpackedDir(os, arch)}-receipt.json`), `${JSON.stringify({ ...identity, channel, artifact, artifactHash: hashTree(artifact), os, arch, target, cross, signingVerified: os === "mac" && hostOs === "mac", nativeValidated: false }, null, 2)}\n`);
+console.log(JSON.stringify({ channel, os, arch, target, output: out, cross, nativeValidated: false }, null, 2));
 if (cross) console.log("Compilación cruzada: el artefacto no está probado en su sistema. No cuenta como validación nativa.");

@@ -26,6 +26,15 @@ const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("
 const decode = (value: string): unknown => JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
 const launcherId = (launch: McpLaunch) => createHash("sha256").update(JSON.stringify(launch)).digest("hex");
 
+/**
+ * Lanzador del MCP empaquetado (el propio ejecutable de Electron como Node). Es la identidad que firma cada ruta
+ * administrada (`launcherId`): el servidor la usa para verificar y el puente nativo para registrar, así que ambos lo
+ * construyen aquí y nunca por separado. Igual en producción y Nightly: los separa la carpeta privada del perfil.
+ */
+export function packagedMcpLaunch(execPath: string, bundle: string): McpLaunch {
+  return { command: execPath, args: [bundle], env: { ELECTRON_RUN_AS_NODE: "1" } };
+}
+
 /** El servidor de desarrollo puede reiniciarse mientras la app está cerrada. Su
  * descriptor no debe ocupar el del paquete. Un perfil explícito ya está aislado. */
 export function mcpDirectory(root: string, kind: "desktop" | "source" | "cli", explicit?: string) {

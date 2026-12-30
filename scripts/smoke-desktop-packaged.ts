@@ -15,7 +15,7 @@ import assert from "node:assert/strict";
 import { NATIVE_EDIT_SCOPE } from "../desktop/editScope.ts";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { arch, platform, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,9 +24,11 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import WebSocket from "ws";
 import { blankDocument } from "../src/core/library/starter.ts";
 import { managedLaunch } from "../src/server/mcpInstance.ts";
-import { PRODUCT_NAME, unpackedDir } from "./desktop-config.ts";
+import { unpackedDir } from "./desktop-config.ts";
+import { channelFromArgs, channelIdentity } from "../desktop/channel.ts";
 import { nativeSmokeArgs } from "./desktop-smoke-args.ts";
-import { readBuildManifest } from "./desktopBuild.ts";
+import { manifestChannel, readBuildManifest } from "./desktopBuild.ts";
+import { readChannelPort } from "../src/server/web/channelPorts.ts";
 import { waitForDesktop } from "./desktopRebuild.ts";
 import { STARTUP_MESSAGES, startupStatus, type DesktopStartup } from "../desktop/startup.ts";
 import { assertSafePorts } from "./safePorts.ts";
@@ -40,15 +42,19 @@ const opt = (name: string) => {
 const agent = opt("agent") as "claude" | "codex" | undefined;
 const hostArch = arch() === "arm64" ? "arm64" : "x64";
 const os = platform() === "darwin" ? "mac" : platform() === "win32" ? "win" : "linux";
+// `--channel nightly`: prueba «Jav Design Nightly» de release-nightly/ (producción por defecto).
+const channel = channelFromArgs(argv);
+const channelId = channelIdentity(channel);
+const PRODUCT_NAME = channelId.productName;
 
 function appPaths(): { exe: string; resources: string } {
-  const out = opt("app") ?? join(ROOT, "release", unpackedDir(os, hostArch));
+  const out = opt("app") ?? join(ROOT, channelId.releaseDir, unpackedDir(os, hostArch));
   if (os === "mac") {
     const app = out.endsWith(".app") ? out : join(out, `${PRODUCT_NAME}.app`);
     return { exe: join(app, "Contents", "MacOS", PRODUCT_NAME), resources: join(app, "Contents", "Resources") };
   }
   if (os === "win") return { exe: join(out, `${PRODUCT_NAME}.exe`), resources: join(out, "resources") };
-  return { exe: join(out, "jav-design"), resources: join(out, "resources") };
+  return { exe: join(out, channelId.executableName), resources: join(out, "resources") };
 }
 
 const freePort = () =>
@@ -122,11 +128,14 @@ const targets = async (cdpPort: number) => (await (await fetch(`http://127.0.0.1
 const { exe, resources } = appPaths();
 assert.ok(existsSync(exe), `no existe ${exe}: ejecuta antes scripts/package-desktop.ts`);
 const buildIdentity = readBuildManifest(join(resources, "build-identity.json"));
+assert.equal(manifestChannel(buildIdentity), channel, `el paquete es del canal ${manifestChannel(buildIdentity)}, no de ${channel}`);
 const tmp = await mkdtemp(join(tmpdir(), "jav-desktop-native-"));
 const dirs = Object.fromEntries(
-  ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox"].map((d) => [d, join(tmp, d)]),
-) as Record<"docs" | "userData" | "private" | "fonts" | "skills" | "models" | "downloads" | "exports" | "inbox", string>;
+  ["docs", "userData", "private", "fonts", "skills", "models", "downloads", "exports", "inbox", "agent", "channels"].map((d) => [d, join(tmp, d)]),
+) as Record<"docs" | "userData" | "private" | "fonts" | "skills" | "models" | "downloads" | "exports" | "inbox" | "agent" | "channels", string>;
 for (const d of Object.values(dirs)) await mkdir(d, { recursive: true });
+// Carpeta privada como la real (`channelPorts.ts` exige 0700): si no, la app no publica su puerto.
+await chmod(dirs.channels, 0o700);
 // Snapshots incrustan sus fuentes: la caché temporal empieza vacía y el servidor pide a Google Fonts solo lo que use el
 // documento (Inter). `--offline-fonts` lo impide (el snapshot fallará sin la fuente en caché).
 const fontsOffline = argv.includes("--offline-fonts");
@@ -145,6 +154,10 @@ const env: NodeJS.ProcessEnv = {
   JAV_SKILLS_DIR: dirs.skills,
   JAV_MODELS_DIR: dirs.models,
   JAV_SMOKE_DOWNLOAD_DIR: dirs.downloads,
+  // Exportaciones de agentes, carpeta de trabajo y descriptores de canal también temporales.
+  JAV_EXPORT_ROOT: dirs.exports,
+  JAV_AGENT_WORKDIR: dirs.agent,
+  JAV_CHANNELS_DIR: dirs.channels,
   JAV_ALLOW_DEBUG: "1",
 };
 delete env.ELECTRON_RUN_AS_NODE;
@@ -246,6 +259,13 @@ try {
   const app = launch([first]);
   let cdp = await editorPage();
   report.firstWindowMs = Math.round(performance.now() - t0);
+  const channelHealth = (await (await fetch(`${origin}/api/health`, { signal: AbortSignal.timeout(2000) })).json()) as { channel?: string; instance?: string };
+  assert.equal(channelHealth.channel, channel, "el servidor debe ser del canal del paquete");
+  const title = await cdp.eval<string>("document.title");
+  // La app publica su puerto vivo para el otro canal (descriptor privado verificado por instancia).
+  const published = readChannelPort(dirs.channels, channel);
+  assert.ok(published && published.port === port && published.instance === channelHealth.instance, `descriptor del canal: ${JSON.stringify(published)}`);
+  report.channel = { channel, product: PRODUCT_NAME, serverChannel: channelHealth.channel, title, descriptor: { port: published.port } };
   const prefs = await cdp.eval<{ req: string; node: boolean }>("({ req: typeof require, node: typeof process })");
   assert.deepEqual(prefs, { req: "undefined", node: "undefined" }, "el editor no debe tener Node");
   const docs1 = await until("documento del primer arranque", async () => {
