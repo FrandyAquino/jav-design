@@ -226,3 +226,9 @@ U6 7836a58f2a95aa2eaddc1ebafe4ee6f325b8a8b2 corrige crop sinrelayout y totaldesc
 U6 revisión7836a58f sin bloqueadores concretos,19focalizadas pasan exacthead; confirma crop6000sinpie/total41, canvas480×480, rasterizebase, descarteURLs y scopefontCSS. Límite: SVGintermedio no interrumpible/memoriapicoextrema no medida. PR31 actualizado con aproximacióntipográfica explícita y límites; suite en cola trasU1. U3 sigue pendiente macOS; no se integra sincinco checks.
 
 U1 sesión75860 terminó-1 sin totales finales en `/tmp/jav-product-14-u1-release-full.log`; no se cuenta como suite aprobada ni se atribuye a test concreto. Checkout8bbab24 limpio y ningún proceso de suite restante detectado. Reiniciados build+suite completos exacthead, logs `/tmp/jav-product-14-u1-retry-{build,full}.log`, manteniendo checkout fijo. U6 espera serialización.
+
+U1 retry95301 también terminó-1 sin totales, esta vez mucho antes enmodeltests; no patrón de test concreto, sinprocesos restantes. Nuevo build+suiteexacthead8bbab24 con turno activo (`/tmp/jav-product-14-u1-confirmed-full.log`, sesión14506), sin debilitarvalidaciones.
+
+U3 CI macOScancelado por máximo20m; RequiredCI falla correctamente. ci_logs no entrega log, confirma timeout. ci_rerun T3 rechazado por cuenta sinadmin; fallback autorizado GH_TOKENImRLopezAG ejecutó `gh run rerun 52659758047 --failed` conexit0, sin modificar tiempos/tests. Sigue sinmerge.
+
+Browser integraciónU10 light/darknarrow iniciado no-build en `/tmp/jav-product-14-post-u10-shots`; suite integrada reiniciada previamente6670/6670confirmada.
