@@ -13,7 +13,9 @@ import {
   compactSnapshotText,
   DocumentSerializer,
   docText,
+  LARGE_STRING_CHARS,
   serializeDocumentSync,
+  stripLargeStrings,
 } from "../../../src/server/storage/docSerializer.ts";
 import { HISTORY_DIR, HistoryFiles, sha256, statSig } from "../../../src/server/storage/historyFiles.ts";
 
@@ -81,6 +83,102 @@ test("por debajo del umbral no se arranca el hilo", async () => {
   assert.equal(out.snapshot, null);
   assert.equal(out.hash, sha256(docText(doc)));
   assert.equal(s.running, false);
+});
+
+/** Documento con fotos base64 (bytes pseudoaleatorios deterministas) y el texto difícil de `trickyDoc`. */
+function photoDoc(seed: number, photos: number, kib: number): JavDocument {
+  const doc = trickyDoc();
+  let x = seed >>> 0 || 1;
+  for (let i = 0; i < photos; i++) {
+    const raw = Buffer.alloc(kib * 1024);
+    for (let j = 0; j < raw.length; j++) {
+      x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+      raw[j] = x & 0xff;
+    }
+    doc.pages[0]!.children.push({ id: `foto-${seed}-${i}`, type: "image", x: i * 10, y: 0, width: 80, height: 60, src: `data:image/jpeg;base64,${raw.toString("base64")}` } as JavDocument["pages"][number]["children"][number]);
+  }
+  return doc;
+}
+
+test("pista corta (foto recién insertada): pasa al hilo con el mismo texto, huella e instantánea que el hilo principal", async () => {
+  const s = serializer(64 * 1024);
+  for (let seed = 1; seed <= 24; seed++) {
+    const doc = photoDoc(seed, 1 + (seed % 3), 16 + seed * 8);
+    const fresh = await s.serialize(doc, 100);
+    const main = serializeDocumentSync(doc);
+    assert.deepEqual(Buffer.from(fresh.bytes), Buffer.from(main.bytes), `bytes ${seed}`);
+    assert.equal(fresh.hash, main.hash);
+    const big = JSON.stringify(doc).length >= 64 * 1024;
+    if (big) {
+      assert.ok(fresh.snapshot, `instantánea del hilo ${seed}`);
+      assert.deepEqual(Buffer.from(fresh.snapshot), gzipSync(compactSnapshotText(doc), { level: 6 }), `instantánea ${seed}`);
+    } else {
+      assert.equal(fresh.snapshot, null);
+    }
+  }
+  assert.equal(s.running, true);
+});
+
+test("cadenas grandes aparte: no toca el documento y el hilo da los mismos bytes", async () => {
+  const doc = photoDoc(3, 2, 64);
+  // Cadenas grandes también fuera de `src`: en una lista anidada, en `meta` y una que imita una marca.
+  const fake = `\u0000jav-big:00000000-0000-0000-0000-000000000000:0${"x".repeat(LARGE_STRING_CHARS)}`;
+  (doc as unknown as { meta: Record<string, unknown> }).meta = { ...(doc.meta ?? {}), notas: [["a", fake], "ñ".repeat(LARGE_STRING_CHARS)] };
+  const before = docText(doc);
+  const stripped = stripLargeStrings(doc);
+  assert.ok(stripped);
+  assert.equal(stripped.big.length, 4);
+  assert.equal(docText(doc), before, "el documento original no cambia");
+  const full = JSON.stringify(doc).length;
+  assert.ok(stripped.json.length < full - stripped.big.reduce((n, s) => n + s.length, 0) + 400, "las cadenas grandes no van en el JSON");
+  assert.ok(Math.abs(stripped.length - full) < full * 0.05, "la estimación de tamaño se acerca al JSON completo");
+  const s = serializer();
+  const out = await s.serialize(doc);
+  assert.deepEqual(Buffer.from(out.bytes), Buffer.from(serializeDocumentSync(doc).bytes));
+  assert.deepEqual(Buffer.from(out.snapshot!), gzipSync(compactSnapshotText(doc), { level: 6 }));
+});
+
+test("si el nonce aparece fuera de las marcas, se manda el JSON completo", () => {
+  const doc = photoDoc(5, 1, 64);
+  const nonce = "11111111-2222-3333-4444-555555555555";
+  assert.ok(stripLargeStrings(doc, LARGE_STRING_CHARS, nonce));
+  (doc.pages[0]!.children[0] as { name?: string }).name = `texto jav-big:${nonce}:0`;
+  assert.equal(stripLargeStrings(doc, LARGE_STRING_CHARS, nonce), null);
+});
+
+test("si el hilo se cae con cadenas grandes pendientes, el hilo principal da el mismo resultado", async () => {
+  const s = serializer();
+  await s.serialize(blankDocument("Arranque"));
+  const worker = (s as unknown as { worker: { terminate(): Promise<number> } }).worker;
+  const doc = photoDoc(9, 3, 128);
+  const pending = s.serialize(doc);
+  const original = console.error;
+  console.error = () => {};
+  try {
+    await worker.terminate();
+    const out = await pending;
+    assert.deepEqual(Buffer.from(out.bytes), Buffer.from(serializeDocumentSync(doc).bytes));
+    assert.equal(out.hash, sha256(docText(doc)));
+  } finally {
+    console.error = original;
+  }
+});
+
+test("DocStore: el primer guardado tras insertar una foto grande ya va al hilo y escribe lo mismo", async () => {
+  const store = new DocStore(dir, { serializer: { workerFrom: 64 * 1024 } });
+  stores.push(store);
+  await store.init();
+  const id = await store.create("Fotos");
+  await store.flush();
+  const before = await store.get(id);
+  const photo = photoDoc(7, 1, 256).pages[0]!.children.at(-1)!;
+  const next: JavDocument = { ...before, pages: [{ ...before.pages[0]!, children: [...before.pages[0]!.children, photo] }, ...before.pages.slice(1)] };
+  await store.commit(id, next, { agent: "Tú", summary: "foto", nodeIds: [photo.id] });
+  await store.flush();
+  const serializer = (store as unknown as { serializer: DocumentSerializer }).serializer;
+  assert.equal(serializer.running, true, "el primer guardado con la foto ya usó el hilo");
+  assert.equal(await readFile(join(dir, `${id}.jav`), "utf8"), docText(await store.get(id)));
+  await serializer.close();
 });
 
 test("si el hilo se cae, lo pendiente y lo siguiente se hace en el hilo principal", async () => {
