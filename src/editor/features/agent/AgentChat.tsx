@@ -19,6 +19,7 @@ import { bellPress, bellView, type NotifyPermission } from "./notifyModel.ts";
 import type { LaunchDraft } from "./launchModel.ts";
 import { ThreadMenu } from "./ThreadMenu.tsx";
 import { type Prefs, loadPrefs, savePrefs } from "./prefs.ts";
+import { omitSelection, useSelectionOmissions } from "./selectionOmissions.ts";
 import { toggleChatWide, useChatLayout } from "../../state/chatLayout.ts";
 import { onVariantsRequest } from "./variantsIntent.ts";
 import { pickAndFollow } from "./pickFlow.ts";
@@ -59,19 +60,14 @@ export function AgentChat() {
     pendingPlan: thread.pendingPlan, group: thread.group, judge: thread.judge, team: thread.team,
     queue: thread.queue, queuePaused: thread.queuePaused,
   } : undefined, [thread?.id, thread?.provider, thread?.status, thread?.agentName, thread?.pendingPlan, thread?.group, thread?.judge, thread?.team, thread?.queue, thread?.queuePaused]);
-  // Modo grupo del compositor (spec 021): borrador del lanzador o null. Aquí y no en el compositor para que
-  // sobreviva a la vista de actividad. Solo existe en una conversación nueva: abrir una lo cierra.
+  // Preparar un grupo conserva el hilo y su bandeja. Sigue disponible al volver de Actividad.
   const [multi, setMulti] = useState<LaunchDraft | null>(null);
-  useEffect(() => {
-    if (activeId) setMulti(null);
-  }, [activeId]);
   // Lo último de las preferencias para el oyente de «Pedir variantes…», que se suscribe una sola vez.
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
   // Foco al texto cuando el lanzador se abre desde fuera del compositor.
   const [focusKey, setFocusKey] = useState(0);
   const wide = useChatLayout((s) => s.wide);
-  const [enterMultiKey, setEnterMultiKey] = useState(0);
   // «Pedir variantes…» (menú contextual): conversación nueva con el lanzador en Variantes sobre la selección.
   useEffect(
     () =>
@@ -87,7 +83,6 @@ export function AgentChat() {
   );
 
   const deckRequest = useDeckIntent((s) => s.request);
-  const draftPrefs = useMemo(() => composerPrefs(prefs, composerThread, !!deckRequest), [prefs, composerThread, deckRequest]);
   useEffect(() => {
     if (!deckRequest || deckRequest.prepared) return;
     cancelAgentReplyFocus();
@@ -104,25 +99,31 @@ export function AgentChat() {
   // Layout effect: el cambio se aplica antes de pintar, sin un fotograma con la bandeja del hilo anterior.
   const target = writableThread(composerThread);
   const targetId = target?.id ?? null;
-  useLayoutEffect(() => switchTray(trayKeyOf(targetId)), [targetId]);
+  const trayKey = trayKeyOf(targetId);
+  useLayoutEffect(() => switchTray(trayKey), [trayKey]);
+  const omitted = useSelectionOmissions(s => s.has(trayKey));
+  const draftPrefs = useMemo(() => composerPrefs(omitted ? { ...prefs, withSelection: false } : prefs, composerThread, !!deckRequest), [prefs, composerThread, deckRequest, omitted]);
   // «Solo revisar» es para un mensaje: al cambiar de conversación se vuelve al Diseñador.
   useEffect(() => setPrefsState((p) => (p.role === "designer" ? p : { ...p, role: "designer" })), [activeId]);
   // Hilo borrado: se descartan su bandeja y su borrador (y se liberan sus object URLs).
   useEffect(() => {
     pruneTrays(key => key in useEditor.getState().threads);
     return useEditor.subscribe((state, previous) => {
+      if (state.activeThread !== previous.activeThread) setMulti(null);
       if (state.threads !== previous.threads) {
         pruneTrays(key => key in state.threads);
       }
     });
   }, []);
 
-  const setPrefs = useCallback((patch: Partial<Prefs>) =>
+  const setPrefs = useCallback((patch: Partial<Prefs>) => {
+    if (patch.withSelection !== undefined) omitSelection(trayKey, false);
     setPrefsState((p) => {
       const next = { ...p, ...patch };
       savePrefs(next);
       return next;
-    }), []);
+    });
+  }, [trayKey]);
 
   // Campana (spec 022 · D3; bloqueada por el sistema = BellOff en el tono apagado de siempre con el motivo). El permiso del sistema no avisa al cambiar; se vuelve a pintar tras pedirlo.
   const [, rerender] = useState(0);
@@ -141,7 +142,6 @@ export function AgentChat() {
     useEditor.getState().setActiveThread(null);
     // También sin cambiar de hilo (ya estabas en una nueva): siempre empieza el Diseñador.
     setPrefsState((p) => (p.role === "designer" ? p : { ...p, role: "designer" }));
-    // Conversación nueva = un agente: el borrador de varios agentes no se arrastra (lo reabre `onFreshMulti`).
     setMulti(null);
     setView("chat");
   };
@@ -216,8 +216,8 @@ export function AgentChat() {
             />
           )}
           {thread && <DeliveryStatus thread={thread} />}
-          <Composer thread={target} prefs={draftPrefs} setPrefs={setPrefs} multi={target ? null : multi} setMulti={setMulti} focusKey={focusKey}
-            enterMultiKey={enterMultiKey} onFreshMulti={() => { newConversation(); setEnterMultiKey((k) => k + 1); }}
+          <Composer thread={target} prefs={draftPrefs} setPrefs={setPrefs} multi={multi} setMulti={setMulti} focusKey={focusKey}
+            selectionDisabled={!prefs.withSelection}
             onMoveToNew={() => { if (moveToNew(trayKeyOf(targetId))) newConversation(); else showError(NEW_TRAY_BUSY); }} />
         </>
       )}

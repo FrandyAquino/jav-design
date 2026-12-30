@@ -8,7 +8,7 @@ import { nodeEl } from "../../lib/dom.ts";
 import { withMaterialized } from "../../lib/canvasMount.ts";
 import { useEditor } from "../../state/store.ts";
 import { requestTeam, showError } from "../../services/net.ts";
-import { consumeDraft, draftSnapshot } from "../../services/attachments.ts";
+import { consumeDraft, draftSnapshot, useTray } from "../../services/attachments.ts";
 import { teamCheck, teamReadonly, toTeamRequest } from "./teamLaunch.ts";
 import { runningGroupCount } from "./groupModel.ts";
 import {
@@ -29,7 +29,6 @@ import type { ParallelIntent } from "./parallelIntent.ts";
 import { withMentionIds } from "./mentions.ts";
 import { isSingle } from "./launchFlags.ts";
 import type { Prefs } from "./prefs.ts";
-import type { ComposerThread } from './composerThread.ts';
 
 const appliedOf = (doc: JavDocument | null) => (doc ? appliedStyleId(doc) : null);
 const NO_THREADS: Record<string, ChatThread> = {};
@@ -57,7 +56,6 @@ interface Input {
   /** Borrador del lanzador (null = un solo agente). Vive en `AgentChat`. */
   multi: LaunchDraft | null;
   setMulti: (draft: LaunchDraft | null) => void;
-  thread: ComposerThread | undefined;
   prefs: Prefs;
   setPrefs: (p: Partial<Prefs>) => void;
   /** Proveedor y ajustes del compositor: base del borrador inicial y de los permisos. */
@@ -76,7 +74,7 @@ interface Input {
  * Modo grupo del compositor (spec 021 · «Lanzar varios agentes»): conecta el borrador puro de `launchModel` con
  * el store (proveedores, documento, selección, hilos) y las preferencias. El compositor solo pinta y envía.
  */
-export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, images, focus }: Input) {
+export function useGroupLaunch({ multi, setMulti, prefs, setPrefs, provider, settings, text, uploading, images, focus }: Input) {
   const providers = useEditor((s) => s.providers);
   const connected = useEditor((s) => s.connected);
   const selection = useEditor((s) => s.selection);
@@ -89,6 +87,9 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
   const [launching, setLaunching] = useState(false);
   // Tras un intento de lanzar, las partes vacías se marcan (antes no es un error).
   const [showErrors, setShowErrors] = useState(false);
+  useEffect(() => {
+    if (!multi) setShowErrors(false);
+  }, [multi]);
 
   const available = useMemo(() => Object.fromEntries(providers.map((p) => [p.id, p.available])), [providers]);
   const catalog = useMemo(() => modelCatalog(available), [available]);
@@ -138,13 +139,6 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     if (saved.mode !== was.mode || saved.count !== was.count || saved.preset !== was.preset || saved.axis !== was.axis || saved.judge !== was.judge || saved.sequential !== was.sequential || saved.team !== was.team) {
       setPrefs({ multi: saved });
     }
-  };
-  const enter = () => {
-    if (thread) return;
-    setShowErrors(false);
-    // Desde el menú «+»: al menos dos agentes (con uno no habría grupo).
-    setMulti(initialDraft({ ...prefs.multi, count: Math.max(2, prefs.multi.count) }, { provider, settings }, catalog, { appliedStyle: applied }));
-    focus();
   };
   /**
    * Lanzador para lo que pide el texto («haz 3 variantes», «con 6 agentes»). Las variantes parten del frame
@@ -200,7 +194,7 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     try {
       await requestTeam(toTeamRequest(draft, { task: withMentionIds(text), target: check.target, budgetUsd: prefs.settings[draft.rows[0]!.provider]?.budgetUsd }));
       consumeDraft(origin);
-      exit(true);
+      if (useTray.getState().current === origin.tray) exit(true);
     } catch (e) {
       showError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -208,5 +202,5 @@ export function useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provi
     }
   };
 
-  return { threads, teamProblem, launchTeam, catalog, targets, source, idle, exploreProblem, blocker, launching, setLaunching, showErrors, setShowErrors, update, enter, fromIntent, exit, spec };
+  return { threads, teamProblem, launchTeam, catalog, targets, source, idle, exploreProblem, blocker, launching, setLaunching, showErrors, setShowErrors, update, fromIntent, exit, spec };
 }

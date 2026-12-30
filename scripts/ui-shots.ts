@@ -9360,23 +9360,41 @@ function states021(): Record<string, ShotState> {
     },
   },
   "agent-agents-button-thread": {
-    about: "Con una conversación abierta el botón de agentes dice «Varios agentes: empezar una conversación nueva» y, al pulsarlo, abre un chat nuevo ya en modo grupo",
+    about: "Abrir y configurar varios agentes conserva el hilo en curso, su historial, el borrador y Detener. Se puede volver a un agente sin enviar.",
     run: async (p) => {
       const NAME = "agent-agents-button-thread";
+      await resetGroupThreads(p, ["shot-ga-0", "shot-ga-1"]);
+      await openGroupThread(p, ["Landing para Brisa Café", "Cabecera"]);
+      const draft = "Ajusta el título sin cambiar la foto";
+      await type020(p, draft);
+      const intact = () => p.eval<boolean>(`document.querySelector('.jav-composer-input')?.value === ${JSON.stringify(draft)}
+        && document.querySelector('.jav-chat')?.innerText.includes("Terminé «Nova · Cabecera»")
+        && !!document.querySelector('.jav-composer-dock button[aria-label="Detener"]')
+        && !(window.__javAgentSent ?? []).some(m => ["agent:send", "agent:launch", "agent:stop"].includes(m.type))`);
+      expect(NAME, await intact(), "no se preparó el hilo activo");
+      await p.click('button[aria-label="Ejecución: un agente"]');
+      await p.wait(200);
+      expect(NAME, await intact() && await p.eval<boolean>(`!!document.querySelector('[role="dialog"][aria-label="Ejecución"]')`), "abrir Ejecución abandonó el hilo o perdió el borrador");
+      await p.click('[aria-label="Agentes en paralelo"] [data-chip="2"]');
       await p.key("Escape", "Escape", 27);
-      await openGroupThread(p, ["Rehaz este login"]);
-      await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
-      const fresh = await p.eval<{ tip: string | null; popover: boolean } | null>(`(() => { const b = document.querySelector('button[aria-label="Varios agentes: empezar una conversación nueva"]'); return b ? { tip: b.getAttribute("data-tip"), popover: b.getAttribute("aria-haspopup") !== null } : null; })()`);
-      expect(NAME, fresh?.tip === "Varios agentes: empieza una conversación nueva" && !fresh.popover, `botón con la conversación abierta: ${JSON.stringify(fresh)}`);
-      await p.click('button[aria-label="Varios agentes: empezar una conversación nueva"]');
-      await p.wait(400);
-      const after = await p.eval<{ pill: string; task: boolean; thread: string }>(`({
-        pill: document.querySelector('button[aria-label^="Ejecución: "]')?.getAttribute("aria-label") ?? "",
-        task: !!document.querySelector('textarea[aria-label="Encargo para los agentes"]'),
-        thread: document.querySelector('[aria-label="Cambiar de conversación"]')?.textContent.trim() ?? "",
-      })`);
-      expect(NAME, /^Ejecución: \d+ agentes · /.test(after.pill) && after.task, `tras pulsarlo: ${JSON.stringify(after)}`);
+      expect(NAME, await intact() && await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Encargo para los agentes"]')`), "configurar el grupo cambió de hilo");
+      await p.click('button[aria-label="Volver al agente actual"]');
+      expect(NAME, await intact() && await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')`), "volver al agente perdió el borrador");
+      await p.click('button[aria-label="Ejecución: un agente"]');
+      await p.click('[aria-label="Agentes en paralelo"] [data-chip="2"]');
+      await p.key("Escape", "Escape", 27);
+      await p.eval(`(window.__javSendFilters ??= []).push(m => m?.type === "agent:launch")`);
+      await p.click('button[aria-label="Lanzar 2 agentes"]');
+      const launch = await p.eval<{ ref: string; spec: { task: string } } | null>(`window.__javAgentSent?.find(m => m.type === "agent:launch") ?? null`);
+      expect(NAME, launch?.spec.task === draft, "el lanzamiento no lleva el borrador del hilo");
+      if (launch) {
+        await p.eval(`window.__javInject({ type: "agent:error", ref: ${JSON.stringify(launch.ref)}, message: "Rechazo de prueba" })`);
+        expect(NAME, await until022(p, `document.querySelector('.jav-composer-input')?.value === ${JSON.stringify(draft)} && !!document.querySelector('.jav-composer-dock button[aria-label="Detener"]')`, 2000), "el rechazo no restauró el borrador en el hilo de origen");
+      }
+      await p.eval(`window.__javSendFilters.pop(); true`);
+      await p.click('button[aria-label^="Ejecución: "]');
     },
+    after: async p => { await p.reload(); },
   },
   "agent-group-bar": {
     about: "Barra del grupo: Repartir · 5 agentes (2 trabajando, terminado, error, detenido), un único animate-ping, «Detener a …» en los dos que trabajan y «Detener todos»",
@@ -9815,7 +9833,7 @@ function states021(): Record<string, ShotState> {
 // ——— Ayudantes de los estados de la spec 021 (agentes en paralelo) ———
 
 /** Estados de las specs 021 y 019: siembran hilos de grupo, enganchan el WebSocket y usan los CLI simulados. */
-const GROUP_STATE = /^(agent-(multi|group|plus-multi|launch-e2e|variants|team-status)|canvas-menu-variants)/;
+const GROUP_STATE = /^(agent-(agents-button-thread|multi|group|plus-multi|launch-e2e|variants|team-status)|canvas-menu-variants)/;
 const SHOT_LANDING = "shot-landing";
 let e2eFrames: string[] = [];
 let e2eThreads: string[] = [];
@@ -11245,7 +11263,8 @@ const shotLoginExists = (p: Page) => p.eval<boolean>(`!!document.querySelector('
 /** Siembra (si falta) el frame de prueba en la página activa, por encima de todo (fuera de la vista inicial), y lo selecciona desde Capas. */
 async function selectShotLogin(p: Page) {
   for (let i = 0; i < 3; i++) await p.key("Escape", "Escape", 27);
-  if (!(await shotLoginExists(p))) {
+  // Un frame fuera de cámara puede no estar montado tras una recarga.
+  if (!(await shotLoginExists(p)) && !(await rpc<{ topLevel: { id: string }[] }>("getState", {})).topLevel.some(node => node.id === SHOT_LOGIN)) {
     await rpcBatch([{ op: "insert", node: { id: SHOT_LOGIN, type: "frame", name: SHOT_LOGIN_NAME, x: 0, y: -3000, width: 390, height: 300, fill: "#ffffff", children: [] } }]);
     await p.wait(2900); // deja pasar el resaltado de agente
   }
@@ -12259,6 +12278,53 @@ function states022(): Record<string, ShotState> {
       },
     },
     // — Captura de la selección (D6) —
+    "agent-capture-thread": {
+      about: "En un hilo abierto, recuperar el ajuste desactivado, quitar un frame y seleccionar otro vuelve a adjuntar la selección",
+      run: async (p) => {
+        const name = "agent-capture-thread";
+        await prefs022(p, { withSelection: false, captureSelection: true });
+        await p.reload();
+        await rpcBatch(["Primer frame", "Segundo frame"].map((label, index) => ({
+          op: "insert", node: { id: `shot-chat-frame-${index}`, type: "frame", name: label, x: 450 * index, y: -3000, width: 390, height: 300, children: [] },
+        })));
+        await openGroupThread(p, ["Rehaz este login"]);
+        await type020(p, "Ajusta los bordes");
+        await selectLayer(p, "shot-chat-frame-0");
+        await p.tab("Agente");
+        const chip = `.jav-composer-chip:has(svg.lucide-camera)`;
+        const included = () => p.eval<string>(`document.querySelector('${chip}')?.textContent ?? ""`);
+        expect(name, !(await included()), "se ignoró el ajuste de privacidad");
+        expect(name, await p.clickText("Activar selección") && (await included()).includes("Primer frame"), "no se pudo recuperar la selección en el hilo");
+        await p.click('button[aria-label="No enviar la selección como contexto"]');
+        await remountChat(p);
+        expect(name, !(await included()), "volvió el frame descartado al cambiar de pestaña");
+        expect(name, await p.eval<boolean>(`JSON.parse(localStorage.getItem("jav.agent.prefs")).withSelection === true`), "quitar un frame desactivó todos los siguientes");
+        // Rechazo simulado para inspeccionar ambos envíos con el mismo borrador y sin usar proveedores.
+        await p.eval(`(window.__javSendFilters ??= []).push(m => {
+          if (m?.type !== "agent:send") return false;
+          setTimeout(() => window.__javInject({ type: "agent:error", ref: m.ref, message: "Rechazo de prueba" }), 30);
+          return true;
+        })`);
+        const checkSend = async (withFrame: boolean) => {
+          const sent = '(window.__javAgentSent ?? []).filter(m => m.type === "agent:send")';
+          const count = await p.eval<number>(`${sent}.length`);
+          await p.click('button[aria-label="Enviar"]');
+          expect(name, await until022(p, `${sent}.length === ${count + 1} && document.querySelector('.jav-composer-input')?.value === "Ajusta los bordes"`, 6500), "el rechazo perdió el borrador");
+          const msg = await p.eval<{ threadId: string; withSelection: boolean; attachments?: { source: string }[] } | null>(`${sent}.at(-1) ?? null`);
+          expect(name, msg?.threadId === SEED_THREAD && msg.withSelection === withFrame && !!msg.attachments?.some(a => a.source === "selection") === withFrame, "el contexto enviado no coincide con el chip");
+        };
+        await checkSend(false);
+        await selectLayer(p, "shot-chat-frame-1");
+        await p.tab("Agente");
+        expect(name, (await included()).includes("Segundo frame"), "no se adjuntó el segundo frame");
+        await checkSend(true);
+        await p.eval(`window.__javSendFilters.pop(); true`);
+      },
+      after: async p => {
+        await rpcBatch([0, 1].map(index => ({ op: "delete", id: `shot-chat-frame-${index}` })));
+        await p.reload();
+      },
+    },
     "agent-capture-chip": {
       about: "Con una capa seleccionada y las dos preferencias: cámara en el chip de selección («Se adjuntará una captura de la selección»)",
       run: async (p) => {

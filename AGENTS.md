@@ -161,6 +161,8 @@ La presencia de MCP externos usa `presenceKey` por proceso. La etiqueta, el núm
 
 Para el compositor, solo se puede reutilizar el PNG rápido de una selección estable durante 10 s, con una única entrada de hasta 5 MiB. Si cambia el destino, la revisión o la edición provisional, cancelar y conservar el borrador. Ver `docs/sprints/agents-chat.md` y `docs/sprints/performance.md`.
 
+Abrir y configurar «Ejecución» conserva el hilo y su bandeja hasta confirmar el lanzamiento. La × del chip de selección solo omite esa selección en la bandeja actual. Mantén separada la preferencia global del menú «+». Ver `agent-agents-button-thread` y `agent-capture-thread` en `scripts/ui-shots.ts`.
+
 `TurnDiagnostics` y `createSendDiagnostics` aceptan trazas locales optativas con `{ trace: true }`. Mantener los relojes independientes, el límite de 200 eventos y la comprobación de la llamada y revisión exactas antes de declarar un cambio visible. La traza adicional del lote y el diagnóstico del envío normal conservan identificadores independientes.
 
 Para detener un CLI se supervisa la instancia del hijo hasta el cierre de sus canales. La escalada POSIX está limitada a su propio grupo vigente. El apagado espera `AgentRunner.shutdown()` y guarda los documentos aunque falte confirmación. El plazo opcional de silencio `JAV_CLI_INACTIVITY_MS` está deshabilitado por defecto. Ver `docs/sprints/agents-chat.md`.

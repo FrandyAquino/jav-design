@@ -34,6 +34,8 @@ El runner crea una referencia efímera por turno de equipo y la incluye en el en
 
 #### Envío de la selección
 
+La × del chip omite la selección actual en la bandeja de ese hilo (`selectionOmissions.ts`). La omisión sobrevive al cambio de pestaña y acompaña al borrador si se lleva a una conversación nueva. Cambiar de documento, página o selección la descarta. Solo los controles explícitos de inclusión y el menú «+» cambian la preferencia guardada. Con el envío desactivado, un hilo abierto ofrece «Activar selección» junto al nombre del frame. Ver `ui-shots --states agent-capture-thread,agent-capture-sent`.
+
 El compositor activa `selectionFonts` para ambas rutas. Si el motor no serializa el estilo calculado como `cssText`, la reserva restaura los tamaños de fuente del árbol original antes de incrustar recursos. Al capturar a 2× con soporte de zoom CSS, se calcula la geometría en la resolución de salida para evitar redondear las líneas a 1× antes de ampliarlas. Solo se modifican copias temporales. Las exportaciones generales y las capturas MCP no activan esta opción. Ver [pruebas de fidelidad](../audit/FOLLOWUP.md#s09).
 
 En el menú «+», dejar activado «Enviar la selección como contexto» y desactivar la captura automática permite enviar la estructura sin añadir esa imagen. Los adjuntos manuales se conservan. Con captura, el plazo compartido de captura y subida sigue siendo de cuatro segundos. Un fallo ordinario muestra el aviso de envío sin imagen. Si cambia el documento, la revisión, la página, la selección ordenada, la conexión, los parches de edición o la edición de texto durante la preparación, se cancela el envío. La bandeja recupera texto, skill y adjuntos o conserva un rechazo recuperable si hay otro borrador. No se repite una subida incierta.
@@ -103,6 +105,7 @@ La persona elige cuántos agentes (1…6), el modo y si explora variaciones (1�
 - **Modelo y esfuerzo** van en un solo popover: el esfuerzo es un segmentado que no lo cierra. Debajo se buscan los modelos y en `sections` caben `PermissionsSection` (los tres permisos y las imágenes) y `ReviewSection` (las rondas de revisión, que empiezan en 0 y nunca se encienden solas, y el proveedor del revisor). «Avanzado» contiene el tope de gasto, los nombres de los agentes y los proveedores por API.
 - **Experimento** (FlaskConical, «Experimenta y sorpréndeme») es un botón con `aria-pressed` y un violeta propio. Cambia `prefs.experiment` y no está disponible con el Crítico ni en Solo lectura.
 - **Ejecución** (`ExecutionPopover.tsx`) incluye:
+  - En una conversación abierta, configurar agentes mantiene el historial, la cola, Detener y la bandeja actuales. El chip «Nuevo grupo al enviar» permite volver a un agente. El grupo empieza al enviar y la navegación espera a `agent:launched`. Un rechazo recupera el borrador de origen. Ver `ui-shots --states agent-agents-button-thread`.
   - «Agentes» 1–6 en un segmentado.
   - Con dos o más agentes, dos tarjetas: «Dividir un diseño» (destino `sections` si existe; si no, `design-<tamaño>`) y «Versiones separadas». Una tarjeta ancha ofrece «Mejorar el frame seleccionado».
   - «Explorar variaciones del frame»: No o 1–6, con los ejes Layout, Estilo y Creativo.
