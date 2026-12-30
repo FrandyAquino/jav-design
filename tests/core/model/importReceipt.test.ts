@@ -79,3 +79,35 @@ test("receiptRootOf: el frame con recibo más cercano", () => {
   assert.equal(receiptRootOf(d, "web")?.root.id, "web");
   assert.equal(receiptRootOf(d, "nada"), null);
 });
+
+test("pegar (mismo documento o entre documentos) remapea las capas pegadas y descarta las ajenas", async () => {
+  const { pasteOps, CLIPBOARD_MARK } = await import("../../../src/core/operations/edit.ts");
+  const { applyOps } = await import("../../../src/core/operations/ops.ts");
+  const { receiptTargets } = await import("../../../src/core/model/importReceiptTree.ts");
+  const source = doc(receipt({ missing: { ids: ["ph", "fuera"], total: 3 } }));
+  const nodes = [JSON.parse(JSON.stringify(source.pages[0]!.children.at(-1)))];
+  for (const target of [source, doc()]) {
+    const ops = pasteOps(target, { kind: CLIPBOARD_MARK, nodes, bounds: {} }, null);
+    const { doc: after, changed } = applyOps(target, ops);
+    const pasted = after.pages[0]!.children.at(-1)!;
+    assert.notEqual(pasted.id, "web");
+    assert.ok(changed.length > 0);
+    const r = pasted.importReceipt!;
+    assert.equal(r.missing.ids.length, 1, "la capa ajena no se enlaza");
+    assert.equal(r.missing.total, 3, "el total sigue siendo honesto");
+    assert.deepEqual(receiptTargets(pasted).map((t) => t.state), ["missing"]);
+  }
+});
+
+test("exportar ignora el recibo: mismo HTML y mismo código con y sin él", async () => {
+  const { exportHtml } = await import("../../../src/core/export/exportHtml.ts");
+  const { exportCode } = await import("../../../src/core/export/code.ts");
+  const withR = doc();
+  const without = doc();
+  delete without.pages[0]!.children.at(-1)!.importReceipt;
+  assert.equal(exportHtml(withR), exportHtml(without));
+  for (const format of ["react-tailwind", "html-tailwind", "html-css"] as const) {
+    assert.equal(exportCode(withR, { ids: ["web"] }, format).code, exportCode(without, { ids: ["web"] }, format).code);
+  }
+  assert.ok(!exportHtml(withR).includes("shop.example"));
+});

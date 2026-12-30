@@ -48,6 +48,10 @@ const until = async (p: S8Page, expr: string, ms = 10000) => {
   return false;
 };
 
+/** Pulsa «Reemplazar…» del recurso y entrega un PNG al selector (el diálogo nativo no se abre sin ventana). */
+const pickFor = (target: string, before = "") =>
+  `(async () => { const row = document.querySelector('[data-receipt-target="${target}"]').parentElement; row.querySelector('button[aria-label^="Reemplazar"]').click(); ${before} const input = document.querySelector('input[type=file][accept^="image/png"]'); const bytes = Uint8Array.from(atob("${PNG_B64}"), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], "local.png", { type: "image/png" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`;
+
 const receiptSection = `[...document.querySelectorAll('.jav-panel-section')].find((s) => s.querySelector('.jav-section-toggle')?.textContent?.includes('Recibo de importación'))`;
 
 export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
@@ -92,7 +96,7 @@ export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
 
             // Reemplazo local confirmado, y un ⌘Z lo deshace.
             const second = await p.eval<string>(`document.querySelectorAll('[data-receipt-target]')[1]?.dataset.receiptTarget ?? ""`);
-            await p.eval(`(() => { const row = document.querySelector('[data-receipt-target="${second}"]').parentElement; row.querySelector('button[aria-label^="Reemplazar"]').click(); const input = document.querySelector('${"input[type=file][accept^=\"image/png\"]"}'); const bytes = Uint8Array.from(atob("${PNG_B64}"), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], "local.png", { type: "image/png" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+            await p.eval(pickFor(second));
             ctx.expect(name, await until(p, `(${receiptSection}?.textContent ?? "").includes("Imagen reemplazada")`), "aviso de reemplazo confirmado");
             ctx.expect(name, await until(p, `(document.querySelector('[data-receipt-target="${second}"]')?.textContent ?? "").includes("Con imagen")`), "el recurso pasa a «Con imagen»");
             await p.eval(`${receiptSection}?.querySelector('[role="alert"], [role="status"]')?.scrollIntoView({ block: "center" })`);
@@ -100,6 +104,24 @@ export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
             await p.eval(`(document.activeElement instanceof HTMLElement && document.activeElement.blur(), true)`);
             await p.keyMod("z", "KeyZ", 90, 4);
             ctx.expect(name, await until(p, `(document.querySelector('[data-receipt-target="${second}"]')?.textContent ?? "").includes("Falta")`), "un ⌘Z devuelve el marcador");
+
+            // Espacio también activa el botón (sin atajos del lienzo de por medio) y el foco vuelve al recibo.
+            await p.eval(`document.querySelector('[data-receipt-target="${second}"]')?.focus()`);
+            await p.key(" ", "Space", 32);
+            await p.wait(600);
+            const spaced = await p.eval<string>(`[...document.querySelectorAll('[aria-label^="Copiar id "]')].map((b) => b.getAttribute("aria-label").slice(10)).join(",")`);
+            ctx.expect(name, spaced === second, `selección tras Espacio: «${spaced}»`);
+            ctx.expect(name, (await p.eval<string>(`document.activeElement?.dataset?.receiptTarget ?? ""`)) === second, "tras Espacio el foco sigue en el recurso");
+
+            // Archivo ilegible: error accesible, nada enviado y el foco vuelve al recurso.
+            await p.eval(`(window.__u10Read = File.prototype.arrayBuffer, File.prototype.arrayBuffer = () => Promise.reject(new DOMException("ilegible", "NotReadableError")), true)`);
+            await p.eval(ctx.watchOps);
+            await p.eval(pickFor(second));
+            ctx.expect(name, await until(p, `(${receiptSection}?.querySelector('[role="alert"]')?.textContent ?? "") === "No se pudo leer el archivo. Elige otro y vuelve a intentarlo."`), "lectura rechazada → error accesible");
+            await p.eval(`(File.prototype.arrayBuffer = window.__u10Read, true)`);
+            ctx.expect(name, (await ctx.takeOps(p)).length === 0, "una lectura rechazada no envía nada");
+            ctx.expect(name, await until(p, `document.activeElement?.dataset?.receiptTarget === "${second}"`, 3000), "tras el error el foco vuelve al recurso");
+            ctx.expect(name, await p.eval<boolean>(`!document.querySelector('[data-receipt-target="${second}"]').parentElement.querySelector('button[aria-label^="Reemplazar"]').disabled`), "se puede reintentar");
 
             // Capa eliminada por otro actor: seleccionar avisa en español sin navegar.
             await p.eval(`document.querySelector('[data-layer-id="${result.id}"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }))`);
@@ -112,6 +134,15 @@ export function statesImportReceipt(ctx: S8Ctx): Record<string, S8State> {
             ctx.expect(name, alert === "La capa ya no está en este frame.", `error accesible: «${alert}»`);
             await p.eval(`${receiptSection}?.querySelector('[role="alert"], [role="status"]')?.scrollIntoView({ block: "center" })`);
             await ctx.shotAs(p, `${name}-gone`);
+
+            // El documento cambia mientras el selector está abierto: se revalida y no se escribe nada.
+            await p.eval(`document.querySelector('[data-receipt-target="${second}"]').parentElement.querySelector('button[aria-label^="Reemplazar"]').click()`);
+            await ctx.rpc("batch", { docId, ops: [{ op: "delete", id: second }], agent: "Claude" });
+            await until(p, `(document.querySelector('[data-receipt-target="${second}"]')?.textContent ?? "").includes("Eliminada")`);
+            await p.eval(ctx.watchOps);
+            await p.eval(`(() => { const input = document.querySelector('input[type=file][accept^="image/png"]'); const bytes = Uint8Array.from(atob("${PNG_B64}"), (c) => c.charCodeAt(0)); const dt = new DataTransfer(); dt.items.add(new File([bytes], "local.png", { type: "image/png" })); input.files = dt.files; input.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+            ctx.expect(name, await until(p, `(${receiptSection}?.querySelector('[role="alert"]')?.textContent ?? "") === "La capa ya no está en este frame."`), "reparación pendiente sobre capa borrada → error accesible");
+            ctx.expect(name, (await ctx.takeOps(p)).length === 0, "la reparación obsoleta no envía nada");
           } finally {
             await ctx.rpc("openDocument", { id: previous }).catch(() => undefined);
             await p.viewport();

@@ -3,7 +3,7 @@ import { receiptRootOf, receiptTargets } from "../../../core/model/importReceipt
 import { sendConfirmedOps } from "../../services/net.ts";
 import { useEditor } from "../../state/store.ts";
 import { Section } from "../../ui/fields.tsx";
-import { locateTarget, planReplace, RECEIPT_COPY, receiptCounts, receiptHeadline, receiptIssues, TARGET_STATE_LABELS, unlinkedMissing, type ReceiptScope } from "./importReceiptModel.ts";
+import { locateTarget, performReplace, RECEIPT_COPY, receiptCounts, receiptHeadline, receiptIssues, TARGET_STATE_LABELS, unlinkedMissing, type ReceiptScope } from "./importReceiptModel.ts";
 
 const button = "h-6 shrink-0 rounded-md bg-field px-2 text-[11px] text-fg hover:bg-panel-hi disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-focus";
 const ACCEPT = "image/png,image/jpeg,image/gif,image/webp,image/avif";
@@ -75,21 +75,14 @@ export default function ImportReceiptSection({ id }: { id: string }) {
     pending.current = null;
     if (!picked || !job) return;
     setStatus(null);
-    const bytes = new Uint8Array(await picked.arrayBuffer());
-    // Se revalida con el documento de ahora: el selector de archivos puede tardar y otra persona o un agente editar.
-    const { doc, docId } = useEditor.getState();
-    const plan = planReplace(doc, docId, job.scope, job.target, bytes);
-    if ("error" in plan) {
-      setError(plan.error);
-      return refocus(job.target);
-    }
     setBusy(job.target);
     try {
-      await sendConfirmedOps({ docId: job.scope.docId, page: plan.page, ops: plan.ops, intent: "Reemplazar imagen del recibo" });
-      setError(null);
-      setStatus("Imagen reemplazada. ⌘Z la deshace.");
-    } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : RECEIPT_COPY.offline);
+      const out = await performReplace(job, () => picked.arrayBuffer(), () => useEditor.getState(), sendConfirmedOps);
+      if ("error" in out) setError(out.error);
+      else {
+        setError(null);
+        setStatus(RECEIPT_COPY.done);
+      }
     } finally {
       setBusy(null);
       refocus(job.target);

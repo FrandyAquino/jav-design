@@ -12,6 +12,8 @@ export const RECEIPT_COPY = {
   stale: "El documento cambió: la capa ya no forma parte de este recibo.",
   offline: "Sin conexión con el servidor Jav: no se ha cambiado nada.",
   note: "Datos del momento de importar. Jav no vuelve a consultar el origen.",
+  unreadable: "No se pudo leer el archivo. Elige otro y vuelve a intentarlo.",
+  done: "Imagen reemplazada. ⌘Z la deshace.",
 } as const;
 
 const fmt = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
@@ -69,4 +71,31 @@ export function planReplace(doc: JavDocument | null, docId: string | null, scope
   const paint: Paint = { type: "image", src: `data:${mime};base64,${btoa(binary)}`, fit: "cover" };
   const fill = replacePaint(node.fill, 0, paint) ?? paint;
   return { page: where.page, ops: [{ op: "update", id: targetId, props: { fill } }] };
+}
+
+/**
+ * Reemplazo completo: leer el archivo, revalidar con el documento de ese momento y mandar el lote confirmado. Todo
+ * fallo (lectura, archivo no válido, documento cambiado, servidor) vuelve como texto en español; nunca lanza.
+ */
+export async function performReplace(
+  job: { scope: ReceiptScope; target: string },
+  read: () => Promise<ArrayBuffer>,
+  current: () => { doc: JavDocument | null; docId: string | null },
+  send: (input: { docId: string; page: string; ops: Op[]; intent: string }) => Promise<void>,
+): Promise<{ ok: true } | { error: string }> {
+  let bytes: Uint8Array;
+  try {
+    bytes = new Uint8Array(await read());
+  } catch {
+    return { error: RECEIPT_COPY.unreadable };
+  }
+  const { doc, docId } = current();
+  const plan = planReplace(doc, docId, job.scope, job.target, bytes);
+  if ("error" in plan) return plan;
+  try {
+    await send({ docId: job.scope.docId, page: plan.page, ops: plan.ops, intent: "Reemplazar imagen del recibo" });
+    return { ok: true };
+  } catch (e) {
+    return { error: e instanceof Error && e.message ? e.message : RECEIPT_COPY.offline };
+  }
 }

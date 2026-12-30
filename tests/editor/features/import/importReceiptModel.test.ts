@@ -63,3 +63,20 @@ test("reemplazar: un update del relleno de esa capa; archivos no válidos se rec
   assert.deepEqual(planReplace(doc(), "d1", scope, "ph2", new TextEncoder().encode("<script>")), { error: IMAGE_ERRORS.notImage });
   assert.deepEqual(planReplace(doc(), "d2", scope, "ph2", PNG), { error: RECEIPT_COPY.stale });
 });
+
+test("reemplazo completo: lectura rechazada, documento cambiado durante el selector y fallo del servidor", async () => {
+  const { performReplace } = await import("../../../../src/editor/features/import/importReceiptModel.ts");
+  const job = { scope, target: "ph1" };
+  const sent: unknown[] = [];
+  const send = async (input: unknown) => { sent.push(input); };
+  const unreadable = await performReplace(job, () => Promise.reject(new DOMException("NotReadableError")), () => ({ doc: doc(), docId: "d1" }), send);
+  assert.deepEqual(unreadable, { error: RECEIPT_COPY.unreadable });
+  const changed = doc();
+  changed.pages[0]!.children[0]!.children!.splice(0, 1);
+  assert.deepEqual(await performReplace(job, async () => PNG.buffer, () => ({ doc: changed, docId: "d1" }), send), { error: RECEIPT_COPY.gone });
+  assert.deepEqual(await performReplace(job, async () => PNG.buffer, () => ({ doc: doc(), docId: "otro" }), send), { error: RECEIPT_COPY.stale });
+  assert.equal(sent.length, 0, "nada se envía si la lectura o la revalidación fallan");
+  assert.deepEqual(await performReplace(job, async () => PNG.buffer, () => ({ doc: doc(), docId: "d1" }), async () => { throw new Error("Se perdió la conexión antes de confirmar el guardado."); }), { error: "Se perdió la conexión antes de confirmar el guardado." });
+  assert.deepEqual(await performReplace(job, async () => PNG.buffer, () => ({ doc: doc(), docId: "d1" }), send), { ok: true });
+  assert.equal(sent.length, 1);
+});
