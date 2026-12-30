@@ -15,7 +15,7 @@ export interface CellResult {
   heightCapped: boolean;
   responsive: boolean;
   viewportClip: number;
-  overflow: OverflowFinding[];
+  overflowFindings: OverflowFinding[];
   contrast: ContrastFinding[];
   /** Textos evaluados con fondo sólido; los no evaluables se listan aparte en `contrast`. */
   contrastChecked: number;
@@ -162,7 +162,7 @@ export async function captureCell(doc: JavDocument, pageId: string, pageName: st
     if (!(await waitForIcons(el, 2000))) warnings.push("Algunos iconos no cargaron a tiempo.");
     signal.throwIfAborted();
     const m = measure(el, { ...root, name: plan.root.name ?? plan.root.id }, imageBacked);
-    const overflow = classifyOverflow(m.width, cell.width, m.boxes, plan.viewportClip);
+    const overflowFindings = classifyOverflow(m.width, cell.width, m.boxes, plan.viewportClip);
     const height = Math.min(m.height, COMPARE_LIMITS.maxRasterHeight);
     const scale = thumbScale(m.width, m.height);
     const canvas = await rasterTop(el, Math.max(1, m.width), Math.max(1, m.height), Math.max(1, height), scale, signal);
@@ -173,7 +173,7 @@ export async function captureCell(doc: JavDocument, pageId: string, pageName: st
       signal.throwIfAborted();
       const result: CellResult = {
         url, width: m.width, height, rootHeight: m.height, heightCapped: m.height > height, responsive: plan.responsive,
-        viewportClip: plan.viewportClip, overflow, contrast: [...m.contrast, ...plan.unevaluated.map((u) => ({ kind: "unknown" as const, id: u.id, name: u.name, reason: `${u.kind}: contraste no medido` }))], contrastChecked: m.checked, contrastSkipped: m.skipped, measuredTruncated: m.truncated,
+        viewportClip: plan.viewportClip, overflowFindings, contrast: [...m.contrast, ...plan.unevaluated.map((u) => ({ kind: "unknown" as const, id: u.id, name: u.name, reason: `${u.kind}: contraste no medido` }))], contrastChecked: m.checked, contrastSkipped: m.skipped, measuredTruncated: m.truncated,
         unevaluatedOmitted: plan.unevaluatedTotal - plan.unevaluated.length,
         pinnedTheme: plan.pinnedTheme, imagesOmitted: plan.imagesOmitted, warnings, ms: Math.round(performance.now() - started),
       };

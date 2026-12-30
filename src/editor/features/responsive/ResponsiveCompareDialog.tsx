@@ -134,8 +134,8 @@ function CompareCard({ cell, state, stale }: { cell: CompareCell; state: CellSta
 
 function CellBody({ cell, result, title }: { cell: CompareCell; result: CellResult; title: string }) {
   const viewportPct = result.viewportClip > 0 || result.width > cell.width ? Math.min(100, (cell.width / result.width) * 100) : 100;
-  const overflow = result.overflow.filter((f) => f.kind !== "viewport");
-  const viewport = result.overflow.find((f) => f.kind === "viewport");
+  const outside = result.overflowFindings.filter((f) => f.kind !== "viewport");
+  const viewport = result.overflowFindings.find((f) => f.kind === "viewport");
   const fails = result.contrast.filter((f) => f.kind === "fail");
   const unknown = result.contrast.filter((f) => f.kind === "unknown");
   return (
@@ -154,9 +154,9 @@ function CellBody({ cell, result, title }: { cell: CompareCell; result: CellResu
       <ul className="flex flex-col gap-1 text-[11px]">
         <li>{result.responsive ? "Responsive: resuelta con los breakpoints del documento." : "Fija: geometría diseñada, sin redimensionar."}</li>
         {viewport && viewport.kind === "viewport" && <li className="text-danger">Recorte del viewport: {viewport.px} px fuera ({viewport.source === "diseño" ? "geometría diseñada" : "medido"}).</li>}
-        {overflow.length === 0 ? <li>Sin desbordamiento horizontal medido.</li> : (
-          <li className="text-danger">Desbordamiento medido ({overflow.length > COMPARE_LIMITS.maxFindings ? `más de ${COMPARE_LIMITS.maxFindings}` : overflow.length}):
-            <ul className="ml-3 list-disc">{overflow.slice(0, 5).map((f, i) => <li key={i}>{"name" in f ? f.name : ""}{f.kind === "outside" ? ` sale ${f.px} px de la raíz` : " no cabe en su caja"}</li>)}</ul>
+        {outside.length === 0 ? <li>Sin desbordamiento horizontal medido.</li> : (
+          <li className="text-danger">Desbordamiento medido ({outside.length > COMPARE_LIMITS.maxFindings ? `más de ${COMPARE_LIMITS.maxFindings}` : outside.length}):
+            <ul className="ml-3 list-disc">{outside.slice(0, 5).map((f, i) => <li key={i}>{"name" in f ? f.name : ""}{f.kind === "outside" ? ` sale ${f.px} px de la raíz` : " no cabe en su caja"}</li>)}</ul>
           </li>
         )}
         {fails.length === 0 ? <li>Contraste AA: {result.contrastChecked} {result.contrastChecked === 1 ? "texto evaluado" : "textos evaluados"} sin fallos.</li> : (
