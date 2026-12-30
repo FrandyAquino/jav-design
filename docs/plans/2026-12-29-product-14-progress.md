@@ -122,3 +122,9 @@ Revisión U5 `855c3bc`: dos P2 pendientes. Una entrega global con más de 256 ra
 - U6 / PR https://github.com/ImRLopezAG/jav-design/pull/31: cabeza `09922bafc9fbd6a45c63588cb64344bcee15070f`, autor 33 focalizadas/gates/browser pasan (666364 B). Revisión independiente en curso y suite completa en cola. Previews readonly, hasta seis, clipping fijo explícito; overflow solo horizontal y contraste con supuestos limitados deben permanecer honestos.
 
 Revisión U6 `09922baf`: cuatro bloqueos. Contraste ignora opacidad/fusión y puede dar pases falsos; raíz fija cuenta árbol sin expandir instancias y rebasa límite al renderizar; rasterizador/fonts.load puede pedir fuentes nuevas contra el contrato sin red; resultado descartado por cambio de identidad pierde su objectURL. Opus corrige antes de suite completa, con pruebas de expansión, red, composición y carreras. Los nombres claro/oscuro de capturas se corregirán para reflejar los píxeles reales.
+
+## Diagnóstico CLI y nueva suite U1
+
+- U1 `8d5ff18` pasó 6637/6637, cero fallos/omisiones, 246,26 s (`/tmp/jav-product-14-u1-final-full.log`). Checkout liberado para los dos bloqueos restantes del inventario y sustitución de rutas. Suite verde no sustituye revisión.
+- Los dos fallos CLI de la suite U5 no se reprodujeron aislados: 8/8, cero omisiones, 21,21 s en `/tmp/jav-product-14-u5-cli-isolated.log`; durante ese diagnóstico el checkout conservaba correcciones U5 sin commit y se congeló, por lo que no se acredita como validación exacta de `855c3bc`.
+- Comparación sin U5: baseline de integración limpio `7b3bd447f4b957746d71a947eaad492cb7d7b583`, 8/8, cero omisiones, 23,82 s en `/tmp/jav-product-14-integration-cli-isolated.log`. No es la base histórica exacta `5403db71`. No hay prueba de causa definitiva ni se cambian tests/tiempos/limpieza. U5 requiere suite completa limpia sobre cabeza corregida.
