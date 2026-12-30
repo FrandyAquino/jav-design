@@ -4,8 +4,7 @@ import { blankDocument } from "../../../../src/core/library/starter.ts";
 import { validateDocument } from "../../../../src/core/model/schema.ts";
 import { textRunsKey } from "../../../../src/core/model/textRuns.ts";
 import { applyOps } from "../../../../src/core/operations/ops.ts";
-import { editKind, pinCurrent, planTextSave, TextEditHistory, HISTORY_MAX } from "../../../../src/editor/features/canvas/editableTextSave.ts";
-import { findResolved } from "../../../../src/core/render/resolve.ts";
+import { confirmedState, editKind, pinCurrent, planTextSave, TextEditHistory, HISTORY_MAX, type TextState } from "../../../../src/editor/features/canvas/editableTextSave.ts";
 import type { JavDocument } from "../../../../src/core/model/types.ts";
 
 const doc = (): JavDocument => {
@@ -25,7 +24,6 @@ test("sin cambios no se envía nada; con cambios, un único update con la guarda
   const plan = planTextSave(d, "t", { text: "Hola mundo", runs: [{ start: 0, end: 4, italic: true }, { start: 5, end: 10, bold: true }] }, T)!;
   assert.equal(plan.ops.length, 1);
   assert.deepEqual(plan.ops[0], { op: "update", id: "t", expectedTextRuns: textRunsKey(T.text, T.runs), props: { text: "Hola mundo", textRuns: [{ start: 0, end: 4, italic: true }, { start: 5, end: 10, bold: true }] } });
-  assert.deepEqual(plan.expected, { text: "Hola mundo", runs: [{ start: 0, end: 4, italic: true }, { start: 5, end: 10, bold: true }] });
   // Se aplica y, si otro actor cambió el texto, el lote entero se rechaza.
   assert.doesNotThrow(() => applyOps(d, plan.ops));
   const other = applyOps(d, [{ op: "update", id: "t", props: { text: "Cambio" } }]).doc;
@@ -58,47 +56,47 @@ test("el destino fijado deja de valer al cambiar documento, página, capa en edi
   assert.equal(pinCurrent(pin, 7, { ...state, editingText: "otra" }), false);
 });
 
-const richComp = (): JavDocument => {
-  const d = blankDocument("Override");
-  d.pages[0]!.children = [
+/** Lo que hace la edición tras cada confirmación: aplicar y leer el estado resuelto del documento sincronizado. */
+const commit = (d: JavDocument, id: string, draft: TextState, saved: TextState) => {
+  const plan = planTextSave(d, id, draft, saved);
+  if (!plan) return { doc: d, saved };
+  const doc = applyOps(d, plan.ops).doc;
+  return { doc, saved: confirmedState(doc, id)! };
+};
+
+test("override de solo texto sobre un componente con formato: varias ediciones seguidas sin conflicto falso", () => {
+  const d0 = blankDocument("Override");
+  d0.pages[0]!.children = [
     { id: "c", type: "frame", reusable: true, children: [{ id: "c-t", type: "text", text: "ab", textRuns: [{ start: 0, end: 1, bold: true }] }] },
     { id: "i", type: "instance", ref: "c", overrides: { "c-t": { text: "xb" } } },
   ];
-  return validateDocument(d);
-};
-const resolved = (d: JavDocument, id: string) => { const n = findResolved(d, id)!; return { text: n.text ?? "", runs: n.textRuns?.length ? n.textRuns : undefined }; };
-
-test("override de solo texto: lo confirmado es lo que resuelve el servidor y la siguiente guarda no falla", () => {
-  let d = richComp();
-  // «xb» sin marcas (remapeado del componente); se vuelve a «ab» sin formato: debe quedar sin formato.
-  const saved0 = resolved(d, "i/c-t");
-  assert.deepEqual(saved0, { text: "xb", runs: undefined });
-  const p1 = planTextSave(d, "i/c-t", { text: "ab", runs: undefined }, saved0)!;
-  assert.deepEqual(p1.ops[0], { op: "update", id: "i/c-t", expectedTextRuns: textRunsKey("xb", undefined), props: { text: "ab", textRuns: [] } });
-  d = applyOps(d, p1.ops).doc;
-  assert.deepEqual(resolved(d, "i/c-t"), p1.expected);
-  assert.deepEqual(p1.expected, { text: "ab", runs: undefined });
-  // La siguiente edición parte de lo confirmado: la guarda coincide.
-  const p2 = planTextSave(d, "i/c-t", { text: "abc", runs: undefined }, p1.expected)!;
-  assert.doesNotThrow(() => applyOps(d, p2.ops));
+  let d = validateDocument(d0);
+  let saved = confirmedState(d, "i/c-t")!;
+  assert.deepEqual(saved, { text: "xb", runs: undefined });
+  // Volver a «ab» sin formato queda sin formato (tramos explícitos) y la siguiente edición parte de ahí.
+  ({ doc: d, saved } = commit(d, "i/c-t", { text: "ab", runs: undefined }, saved));
+  assert.deepEqual(saved, { text: "ab", runs: undefined });
+  ({ doc: d, saved } = commit(d, "i/c-t", { text: "abc", runs: [{ start: 2, end: 3, italic: true }] }, saved));
+  assert.deepEqual(saved, { text: "abc", runs: [{ start: 2, end: 3, italic: true }] });
+  assert.doesNotThrow(() => commit(d, "i/c-t", { text: "abcd", runs: [{ start: 2, end: 4, italic: true }] }, saved));
 });
 
-test("propiedad vinculada con override con formato: lo confirmado es el texto del componente remapeado", () => {
+test("propiedad vinculada: un cambio ajeno de formato del componente se refleja en lo confirmado, no en una predicción", () => {
   const d0 = blankDocument("Vinculado");
   d0.pages[0]!.children = [
-    { id: "c", type: "frame", reusable: true, componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "Oferta" }], children: [{ id: "c-t", type: "text", text: "Oferta", bind: { text: "label" } }] },
-    { id: "i", type: "instance", ref: "c" },
+    { id: "c", type: "frame", reusable: true, componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "Hola" }], children: [{ id: "c-t", type: "text", text: "Hola", bind: { text: "label" } }] },
+    { id: "i", type: "instance", ref: "c", overrides: { "c-t": { text: "Hola", textRuns: [] } } },
   ];
-  let d = applyOps(validateDocument(d0), [{ op: "update", id: "i/c-t", props: { text: "Oferta", textRuns: [{ start: 0, end: 6, bold: true }] } }]).doc;
-  const saved0 = resolved(d, "i/c-t");
-  assert.deepEqual(saved0.runs, [{ start: 0, end: 6, bold: true }]);
-  const plan = planTextSave(d, "i/c-t", { text: "Oferta!", runs: [{ start: 0, end: 7, bold: true }] }, saved0)!;
-  d = applyOps(d, plan.ops).doc;
-  // setInstance quita el override con formato: queda la propiedad, sin marcas (el componente no tiene).
-  assert.deepEqual(resolved(d, "i/c-t"), plan.expected);
-  assert.deepEqual(plan.expected, { text: "Oferta!", runs: undefined });
-  const next = planTextSave(d, "i/c-t", { text: "Oferta!!", runs: undefined }, plan.expected)!;
-  assert.doesNotThrow(() => applyOps(d, next.ops));
+  let d = validateDocument(d0);
+  let saved = confirmedState(d, "i/c-t")!;
+  // Otro actor pone en negrita el componente; el override `[]` lo ocultaba: la capa resuelta no cambia.
+  d = applyOps(d, [{ op: "update", id: "c-t", props: { textRuns: [{ start: 0, end: 4, bold: true }] } }]).doc;
+  assert.deepEqual(confirmedState(d, "i/c-t"), saved);
+  // Editar escribe la propiedad (retira el override): lo confirmado trae la negrita del componente.
+  ({ doc: d, saved } = commit(d, "i/c-t", { text: "Hola!", runs: undefined }, saved));
+  assert.deepEqual(saved, { text: "Hola!", runs: [{ start: 0, end: 5, bold: true }] });
+  // La siguiente guarda coincide con el servidor.
+  assert.doesNotThrow(() => commit(d, "i/c-t", { text: "Hola!!", runs: [{ start: 0, end: 6, bold: true }] }, saved));
 });
 
 test("historial local: escribir seguido es un paso; formato, pegado e IME abren pasos; rehacer y tope", () => {
@@ -124,4 +122,15 @@ test("historial local: escribir seguido es un paso; formato, pegado e IME abren 
   assert.equal(editKind("deleteContentBackward"), "delete");
   assert.equal(editKind("insertFromPaste"), "paste");
   assert.equal(editKind("insertCompositionText"), "ime");
+});
+
+test("texto vinculado con marcas distintas de lo confirmado y mismo texto: no hay nada que enviar (cerrar progresa)", () => {
+  const d = doc();
+  const saved = { text: "Precio", runs: undefined };
+  // El borrador conserva marcas que el texto vinculado no puede guardar: el planificador no envía nada, y como
+  // `finish` repite solo si hay plan, la edición se cierra en vez de reintentar sin fin.
+  assert.equal(planTextSave(d, "inst/card-title", { text: "Precio", runs: [{ start: 0, end: 6, bold: true }] }, saved), null);
+  // Con texto nuevo sí hay plan, y nunca lleva tramos.
+  const plan = planTextSave(d, "inst/card-title", { text: "Precio!", runs: [{ start: 0, end: 7, bold: true }] }, saved)!;
+  assert.ok(plan.ops.every((op) => op.op !== "update" || JSON.stringify(op.props) === "{}"));
 });

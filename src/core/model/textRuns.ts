@@ -132,13 +132,20 @@ function runsFrom(text: string, marks: readonly TextMarks[]): TextRun[] {
 const compact = (runs: TextRun[]): TextRun[] | undefined => (runs.length ? runs : undefined);
 
 /**
- * Remapea tramos de `oldText` a `newText` conservando lo común al principio y al final. Determinista y siempre
- * canónico: nunca crea más tramos de los que había más uno, así que no puede superar el tope por sí solo salvo
- * que ya estuviera en él. Mismo texto = mismos tramos.
+ * Remapea tramos de `oldText` a `newText` conservando lo común al principio y al final. Determinista, canónico y
+ * acotado: desde unos tramos válidos nunca supera `TEXT_RUN_LIMITS.max` (lo usan ops, overrides, propiedades,
+ * exportaciones y el editor, así que el tope vale en todas las resoluciones). Mismo texto = mismos tramos.
  */
 export function remapRuns(oldText: string, runs: readonly TextRun[] | undefined, newText: string): TextRun[] | undefined {
   if (!runs?.length) return undefined;
   if (oldText === newText) return compact(runsFrom(newText, marksOf(oldText, runs)));
+  const normal = remapWith(oldText, runs, newText, false);
+  // Tope acotado por construcción: si cortar el enlace en el borde añadiera un tramo por encima del máximo, lo
+  // insertado hereda todas las marcas del vecino (también el enlace) y el número de tramos no puede crecer.
+  return normal && normal.length > TEXT_RUN_LIMITS.max ? remapWith(oldText, runs, newText, true) : normal;
+}
+
+function remapWith(oldText: string, runs: readonly TextRun[], newText: string, inheritLink: boolean): TextRun[] | undefined {
   const max = Math.min(oldText.length, newText.length);
   let p = 0;
   while (p < max && oldText.charCodeAt(p) === newText.charCodeAt(p)) p++;
@@ -151,7 +158,7 @@ export function remapRuns(oldText: string, runs: readonly TextRun[] | undefined,
   const right = s > 0 ? old[oldText.length - s] : undefined;
   const base = left ?? right ?? NONE;
   // El enlace solo sigue si la inserción queda dentro de él (mismo destino a ambos lados).
-  const keepLink = base.href !== undefined && left?.href === base.href && right?.href === base.href;
+  const keepLink = inheritLink || (base.href !== undefined && left?.href === base.href && right?.href === base.href);
   const inserted: TextMarks = keepLink || base.href === undefined ? base : { ...(base.bold !== undefined ? { bold: base.bold } : {}), ...(base.italic !== undefined ? { italic: base.italic } : {}) };
   const marks = [...old.slice(0, p), ...new Array<TextMarks>(newText.length - p - s).fill(inserted), ...old.slice(oldText.length - s)];
   return compact(runsFrom(newText, marks));

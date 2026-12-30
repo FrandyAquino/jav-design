@@ -5,11 +5,11 @@ import { linkAt, rangeHas, remapRuns, setLink, toggleMark, type BaseMarks, type 
 import type { JavNode } from "../../../core/model/types.ts";
 import { boundEditOps } from "../../../core/operations/instanceOps.ts";
 import { keyPlatform } from "../../lib/keyboardScope.ts";
-import { sendConfirmedOps } from "../../services/net.ts";
+import { confirmPendingEdits, sendConfirmedOps } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
-import { editKind, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
+import { confirmedState, editKind, nextGeneration, pinCurrent, planTextSave, sameState, TextEditHistory, type EditKind, type HistoryEntry, type TextEditPin } from "./editableTextSave.ts";
 import css from "./EditableText.module.css";
 
 const platform = keyPlatform();
@@ -134,17 +134,35 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     if (!plan) return true;
     try {
       await sendConfirmedOps({ docId: target.docId, page: target.pageId, intent: plan.intent, ops: plan.ops });
+      // La confirmación del lote puede llegar antes que su delta: se espera a tener aplicada la revisión confirmada y
+      // se lee de ella el estado RESUELTO (incluye cambios ajenos del componente). Sin ella, lo enviado queda como
+      // base y una diferencia real la detectará la guarda del siguiente guardado (conflicto, nunca sobrescritura).
+      await confirmPendingEdits(target.docId).catch(() => undefined);
       if (alive.current !== target.generation) return false;
-      // Invariante: `saved` es siempre el estado RESUELTO confirmado (base de la siguiente guarda). El borrador solo
-      // se sustituye si nadie lo tocó mientras se guardaba; lo escrito después se conserva y se guarda en la siguiente.
-      saved.current = plan.expected;
-      if (sameState(draft.current, snapshot) && !sameState(plan.expected, snapshot)) {
-        draft.current = plan.expected;
+      const confirmed = confirmedState(useEditor.getState().doc, id);
+      const next = confirmed && confirmed.text === snapshot.text ? confirmed : snapshot;
+      // Invariante: `saved` es la base de la siguiente guarda. El borrador solo se sustituye si nadie lo tocó.
+      saved.current = next;
+      if (bound && !sameState(draft.current, snapshot)) {
+        // Texto vinculado: las marcas no son de la persona (son del componente). Lo escrito después se conserva y
+        // sus marcas se normalizan contra lo confirmado, para que nunca quede una diferencia que no se puede guardar.
+        const runs = remapRuns(next.text, next.runs, draft.current.text);
+        if (!sameState({ text: draft.current.text, runs }, draft.current)) {
+          draft.current = { text: draft.current.text, runs };
+          const el = ref.current;
+          if (el) {
+            const sel = readSelection(el);
+            paintRuns(el, draft.current.text, runs);
+            if (sel && document.activeElement === el) writeSelection(el, sel[0], sel[1]);
+          }
+        }
+      } else if (sameState(draft.current, snapshot) && !sameState(next, snapshot)) {
+        draft.current = next;
         const el = ref.current;
         if (el) {
           const sel = readSelection(el);
-          paintRuns(el, plan.expected.text, plan.expected.runs);
-          if (sel && document.activeElement === el) writeSelection(el, Math.min(sel[0], plan.expected.text.length), Math.min(sel[1], plan.expected.text.length));
+          paintRuns(el, next.text, next.runs);
+          if (sel && document.activeElement === el) writeSelection(el, Math.min(sel[0], next.text.length), Math.min(sel[1], next.text.length));
         }
       }
       setError(null);
@@ -166,7 +184,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       // sin él, se guarda también lo nuevo antes de cerrar.
       const focused = ref.current === document.activeElement || !!barRef.current?.contains(document.activeElement);
       if (focused) return;
-      if (!sameState(draft.current, saved.current)) finish();
+      // Progreso garantizado: solo se repite si hay algo que el planificador enviaría de verdad.
+      if (planTextSave(useEditor.getState().doc, id, draft.current, saved.current)) finish();
       else setEditing(null);
     });
   };

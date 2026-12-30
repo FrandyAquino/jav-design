@@ -259,6 +259,23 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
             const bseq = await node("u9-binst");
             ctx.expect(name, JSON.stringify(bseq.propValues) === JSON.stringify({ label: "Comprar ya!?" }) && !bseq.overrides, `propiedad confirmada y override con formato retirado (${JSON.stringify(bseq)})`);
 
+            // 14. Cambio ajeno de formato del componente oculto por un override: lo confirmado se lee del documento.
+            await ctx.rpc("batch", { docId, ops: [
+              { op: "update", id: "u9-binst/u9-bcard-label", props: { text: "Comprar ya!?", textRuns: [] } },
+              { op: "update", id: "u9-bcard-label", props: { textRuns: [{ start: 0, end: 7, bold: true }] } },
+            ], agent: "ui-shots" });
+            for (const extra of ["1", "2"]) {
+              ctx.expect(name, await dblclick(p, "u9-binst/u9-bcard-label"), `se edita tras el cambio ajeno (${extra})`);
+              await p.eval(`(() => { const el = ${EDITOR}; const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let last = null; for (let t = w.nextNode(); t; t = w.nextNode()) last = t; const r = document.createRange(); r.setStart(last, last.data.length); r.collapse(true); getSelection().removeAllRanges(); getSelection().addRange(r); })()`);
+              await p.send("Input.insertText", { text: extra });
+              await key(p, "Escape", "Escape", 27);
+              ctx.expect(name, await until(p, `!${EDITOR}`), `se guarda y cierra sin conflicto falso (${extra})`);
+              ctx.expect(name, !(await p.eval<boolean>(`!!document.querySelector('[role="toolbar"] [role="alert"]')`)), `sin aviso de conflicto (${extra})`);
+            }
+            const hidden = await node("u9-binst");
+            ctx.expect(name, JSON.stringify(hidden.propValues) === JSON.stringify({ label: "Comprar ya!?12" }) && !hidden.overrides, `propiedad confirmada (${JSON.stringify(hidden)})`);
+            ctx.expect(name, await until(p, `!![...document.querySelectorAll('[data-jav-world] [data-jav-run]')].find((s) => s.textContent === 'Comprar' && getComputedStyle(s).fontWeight === '700')`), "la instancia pinta la negrita del componente");
+
             // 10. Cambiar de documento con una edición abierta: no se guarda en ningún documento ni se cierra otra edición.
             ctx.expect(name, await dblclick(p, "u9-va"), "se abre otra edición");
             await p.eval(select(0, 0));

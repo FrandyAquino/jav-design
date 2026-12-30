@@ -10,7 +10,6 @@ import { blendOf, isInset, legacyEdges, px, simpleFill } from "../render/cssPrim
 import { createSwapCycleCheck } from "../model/componentProps.ts";
 import { expandInstance, MISSING_COLOR, resolveColor, resolveNumber, resolveVariable, resolveValue } from "../render/resolve.ts";
 import { commentSafe, cssSafe, isSafeFont, isSafeHref, isSafeThemeId } from "../model/safe.ts";
-import { ownRecord } from "../model/componentVariants.ts";
 import { aliasTarget, isDarkMode } from "../model/themes.ts";
 import { applyTheme, defaultModes, modesAt } from "../render/theme.ts";
 import { iconComponent } from "../render/icons.ts";
@@ -1074,39 +1073,32 @@ class Generator {
   }
 
   /**
-   * U9 · ¿La llamada pintaría otras marcas que el lienzo? Se compara la salida real de la función (formato solo
-   * cuando el valor es el por defecto de la prop, remapeado desde la capa) con las marcas efectivas de la instancia
-   * (las propias del override o las de la capa remapeadas al valor). Si difieren, la instancia se expande.
+   * U9 · ¿La llamada pintaría otras marcas que el lienzo? Lo efectivo se lee de la instancia RESUELTA por el
+   * resolvedor común (`expandInstance`: props, luego overrides, con la regla de remapeo); la función pinta formato
+   * solo si el valor de la capa es el por defecto de su prop (remapeado desde la capa). Si difieren, se expande.
    */
-  richNeedsInline(inst: JavNode, comp: JavNode, model: PropModel | undefined): boolean {
-    const layers = new Map<string, JavNode>();
-    walk(comp.children ?? [], (n) => { if (n.type === "text") layers.set(n.id, n); });
+  richNeedsInline(inst: JavNode, comp: JavNode, model: PropModel | undefined, textProps: ReadonlyMap<string, string>): boolean {
+    const targets = new Set<string>([...textProps.keys(), ...(model ? model.boundText.keys() : [])]);
+    if (!targets.size) return false;
+    const expanded = expandInstance(this.doc, inst);
+    if (!expanded) return true;
+    const resolved = new Map<string, JavNode>();
+    const prefix = `${inst.id}/`;
+    walk([expanded], (n) => { if (n.type === "text" && n.id.startsWith(prefix)) resolved.set(n.id.slice(prefix.length), n); });
     const same = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | undefined) => JSON.stringify(a?.length ? a : null) === JSON.stringify(b?.length ? b : null);
-    const defaultOf = (layer: JavNode): string => {
+    let rich = false;
+    walk(comp.children ?? [], (layer) => {
+      if (rich || layer.type !== "text" || !targets.has(layer.id)) return;
       const bound = model?.boundText.get(layer.id);
       const def = bound ? model!.props.find((p) => p.id === bound.prop) : undefined;
-      return def && def.type === "text" ? def.default : layer.text ?? "";
-    };
-    /** Marcas que pinta la función con `value` en esa capa. */
-    const called = (layer: JavNode, value: string) => (value === defaultOf(layer) ? remapRuns(layer.text ?? "", layer.textRuns, value) : undefined);
-    const effective = (layer: JavNode, value: string, own?: TextRun[]) => (own !== undefined ? own : remapRuns(layer.text ?? "", layer.textRuns, value));
-    for (const [key, patch] of Object.entries(inst.overrides ?? {})) {
-      const layer = layers.get(key);
-      const text = (patch as { text?: unknown }).text;
-      if (!layer || typeof text !== "string") continue;
-      if (!same(effective(layer, text, (patch as { textRuns?: TextRun[] }).textRuns), called(layer, text))) return true;
-    }
-    if (!model) return false;
-    const values = ownRecord(inst.propValues);
-    for (const [id, bound] of model.boundText) {
-      const layer = locate(this.doc, id)?.node;
-      const def = model.props.find((p) => p.id === bound.prop);
-      if (!layer || !def || def.type !== "text" || (inst.overrides && Object.hasOwn(inst.overrides, id))) continue;
-      const own: unknown = values && Object.hasOwn(values, bound.prop) ? values[bound.prop] : undefined;
-      const value = typeof own === "string" ? own : def.default;
-      if (!same(effective(layer, value), called(layer, value))) return true;
-    }
-    return false;
+      const fallback = def && def.type === "text" ? def.default : layer.text ?? "";
+      const actual = resolved.get(layer.id);
+      if (!actual) { rich = true; return; }
+      const value = actual.text ?? "";
+      const called = value === fallback ? remapRuns(layer.text ?? "", layer.textRuns, value) : undefined;
+      if (!same(actual.textRuns, called)) rich = true;
+    });
+    return rich;
   }
 
   /** U12 · etiqueta y ARIA explícitas de la capa (las mismas que en HTML estático); nunca del nombre. */
@@ -1281,7 +1273,7 @@ class Generator {
       // variante o prop; expandido en línea, los enlaces internos se omiten como en HTML.
       const frozen = probe?.model ? unsafeSwaps(probe.model, (n) => linkOf(n) !== null).size > 0 : false;
       // Con un intercambio fijo (enlace o metadatos que la llamada no lleva), una llamada ignoraría la prop: se expande.
-      const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) && !this.richNeedsInline(node, comp, probe.model) ? this.spec(node.ref!) : null;
+      const spec = !inLink && !frozen && comp && probe && plain && reactCallable(node, probe) && !this.richNeedsInline(node, comp, probe.model, probe.textProps) ? this.spec(node.ref!) : null;
       if (comp && spec) {
         // `absolute` es del sitio de la instancia (nunca el del componente); los límites, de la instancia o del componente.
         const sized = {

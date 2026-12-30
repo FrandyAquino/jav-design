@@ -1,5 +1,5 @@
-import { remapRuns, textRunsKey, type TextRun } from "../../../core/model/textRuns.ts";
-import { locate, walk } from "../../../core/model/tree.ts";
+import { textRunsKey, type TextRun } from "../../../core/model/textRuns.ts";
+import { findResolved } from "../../../core/render/resolve.ts";
 import type { JavDocument } from "../../../core/model/types.ts";
 import type { Op } from "../../../core/operations/ops.ts";
 import { boundEditOps } from "../../../core/operations/instanceOps.ts";
@@ -19,39 +19,28 @@ const sameRuns = (a: readonly TextRun[] | undefined, b: readonly TextRun[] | und
 export const sameState = (a: TextState, b: TextState) => a.text === b.text && sameRuns(a.runs, b.runs);
 
 /**
- * Ops de un guardado o null si no hay cambios, con la guarda `expectedTextRuns` de lo último confirmado y el
- * estado que quedará confirmado (`expected`), con las mismas reglas que resuelve el servidor (las pruebas lo
- * contrastan con `applyOps` + `findResolved`): así lo «guardado» coincide siempre con lo resuelto (overrides,
- * propiedades vinculadas). Los tramos van siempre explícitos (`[]` en un override = sin formato): se guarda lo que
- * la persona ve, no una deducción. Un texto vinculado escribe la propiedad (`boundEditOps`) con una guarda vacía
- * sobre la capa y nunca guarda tramos (el formato vinculado es del componente).
+ * Ops de un guardado o null si no hay cambios, con la guarda `expectedTextRuns` de lo último confirmado. Los tramos
+ * van siempre explícitos (`[]` en un override = sin formato): se guarda lo que la persona ve. Un texto vinculado
+ * escribe la propiedad (`boundEditOps`) con una guarda vacía sobre la capa y nunca guarda tramos (el formato
+ * vinculado es del componente). Nada aquí predice el resultado: lo confirmado se lee después del documento
+ * sincronizado (`confirmedState`), porque solo esa revisión refleja cambios ajenos del componente.
  */
-export function planTextSave(doc: JavDocument | null, id: string, draft: TextState, saved: TextState): { ops: Op[]; intent: string; expected: TextState } | null {
+export function planTextSave(doc: JavDocument | null, id: string, draft: TextState, saved: TextState): { ops: Op[]; intent: string } | null {
   if (sameState(draft, saved)) return null;
   const expectedTextRuns = textRunsKey(saved.text, saved.runs);
   const bound = doc ? boundEditOps(doc, id, { text: draft.text }) : null;
   if (bound) {
     if (draft.text === saved.text) return null;
-    // La propiedad sustituye al override (`setInstance` lo retira con sus tramos) y la capa del componente se
-    // remapea con la regla única: eso es lo que queda confirmado.
-    const layer = componentLayer(doc!, id);
-    return { intent: "Cambiar propiedad", ops: [{ op: "update", id, expectedTextRuns, props: {} }, ...bound], expected: { text: draft.text, runs: layer ? remapRuns(layer.text ?? "", layer.textRuns, draft.text) : undefined } };
+    return { intent: "Cambiar propiedad", ops: [{ op: "update", id, expectedTextRuns, props: {} }, ...bound] };
   }
-  // Tramos explícitos: lo confirmado es exactamente el borrador (`[]` en un override = sin formato).
   const runs = draft.runs?.length ? draft.runs : undefined;
-  return { intent: "Editar texto", ops: [{ op: "update", id, expectedTextRuns, props: { text: draft.text, textRuns: runs ?? (id.includes("/") ? [] : null) } }], expected: { text: draft.text, runs } };
+  return { intent: "Editar texto", ops: [{ op: "update", id, expectedTextRuns, props: { text: draft.text, textRuns: runs ?? (id.includes("/") ? [] : null) } }] };
 }
 
-/** Capa de texto del componente para `instancia/capa` (la base de una propiedad vinculada). */
-function componentLayer(doc: JavDocument, id: string) {
-  const slash = id.indexOf("/");
-  if (slash <= 0) return null;
-  const inst = locate(doc, id.slice(0, slash))?.node;
-  const comp = inst?.ref ? locate(doc, inst.ref)?.node : undefined;
-  let hit: { text?: string; textRuns?: TextRun[] } | null = null;
-  const key = id.slice(slash + 1);
-  if (comp) walk(comp.children ?? [], (n) => { if (n.id === key && n.type === "text") hit = n; });
-  return hit as { text?: string; textRuns?: TextRun[] } | null;
+/** Texto y tramos RESUELTOS de la capa en un documento (lo que el servidor compara en la guarda). */
+export function confirmedState(doc: JavDocument | null, id: string): TextState | null {
+  const node = doc ? findResolved(doc, id) : null;
+  return node?.type === "text" ? { text: node.text ?? "", runs: node.textRuns?.length ? node.textRuns : undefined } : null;
 }
 
 /** ¿Sigue vigente el destino fijado? (misma edición montada, mismo documento y página, capa en edición). */

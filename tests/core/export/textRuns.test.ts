@@ -126,3 +126,37 @@ test("React y paquete: una instancia cuyo texto coincide con la capa pero no con
   assert.match(files, /<span><strong className="font-bold">a<\/strong>b<\/span>/);
   assert.match(exportHtml(doc), /<span><strong style="font-weight:700">a<\/strong>b<\/span>/);
 });
+
+test("React: composición prop + override + componente usa la instancia resuelta (props y luego overrides)", () => {
+  const comp = (): JavNode => ({ id: "card", type: "frame", name: "Card", reusable: true, width: 200, height: 80, layout: "vertical", componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "ab" }], children: [{ id: "card-t", type: "text", text: "ab", bind: { text: "label" }, textRuns: [{ start: 0, end: 1, bold: true }] }] });
+  const doc = docWith([comp(), { id: "screen", type: "frame", width: 400, height: 300, layout: "vertical", children: [
+    // Prop «xb» y luego override «ab»: el resolvedor común da «ab» sin formato (remapeo desde «xb»).
+    { id: "mix", type: "instance", ref: "card", propValues: { label: "xb" }, overrides: { "card-t": { text: "ab" } } },
+    // Solo la prop por defecto: la llamada pinta lo mismo que el lienzo.
+    { id: "plain", type: "instance", ref: "card" },
+  ] }]);
+  const { tsx } = exportReact(doc, "screen");
+  const screenFn = tsx.slice(tsx.indexOf("export function Screen"));
+  // La instancia mezclada no se llama (la función pondría «a» en negrita) y sale en línea sin formato.
+  assert.equal((screenFn.match(/<Card /g) ?? []).length, 1);
+  assert.match(screenFn, /<p [^>]*>ab<\/p>/);
+  assert.match(exportHtml(doc), /<p [^>]*>ab<\/p>|>ab<\/div>/);
+});
+
+test("React y paquete: override de solo texto distinto del defecto conserva las marcas resueltas (no llamada plana)", () => {
+  const build = (text: string) => docWith([
+    { id: "card", type: "frame", name: "Card", reusable: true, width: 200, height: 80, layout: "vertical", componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: "ab" }], children: [{ id: "card-t", type: "text", text: "ab", bind: { text: "label" }, textRuns: [{ start: 0, end: 1, bold: true }] }] },
+    { id: "screen", type: "frame", width: 400, height: 300, layout: "vertical", children: [{ id: "i", type: "instance", ref: "card", overrides: { "card-t": { text } } }] },
+  ]);
+  // «a»: se borra la «b» y queda la «a» en negrita (lienzo y HTML); la llamada la pintaría plana → en línea.
+  const a = build("a");
+  assert.match(exportHtml(a), /<span><strong style="font-weight:700">a<\/strong><\/span><\/div>\n {6}<\/div>/);
+  const ra = exportReact(a, "screen").tsx;
+  assert.doesNotMatch(ra.slice(ra.indexOf("export function Screen")), /<Card /);
+  assert.match(ra.slice(ra.indexOf("export function Screen")), /<span><strong className="font-bold">a<\/strong><\/span>/);
+  const files = buildReactPackage(a, "screen", { docId: "d", revision: "1" }).files.map((f) => (typeof f.data === "string" ? f.data : "")).join("\n");
+  assert.match(files.slice(files.indexOf("export function Screen")), /<span><strong className="font-bold">a<\/strong><\/span>/);
+  // «b»: la «b» común conserva sus marcas (sin formato); la llamada pinta lo mismo, así que sigue siendo llamada.
+  const rb = exportReact(build("b"), "screen").tsx;
+  assert.match(rb.slice(rb.indexOf("export function Screen")), /<Card label="b"/);
+});
