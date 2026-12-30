@@ -275,6 +275,8 @@ export interface NodeProps {
   devAnnotation?: string;
   /** Estado de entrega del frame; no se hereda en instancias. */
   devReady?: boolean;
+  /** Solo frame (U11): hasta 5 requisitos de aceptación inertes. La aceptación es estado humano privado, no va aquí. */
+  devRequirements?: import('./devRequirements.ts').DevRequirement[];
   codeConnect?: import('./codeConnect.ts').CodeConnectDef;
   slideTransition?: import("./slideTransition.ts").SlideTransition;
   /** Modo por eje para este nodo y su subárbol (`{ modo: "oscuro" }`). Los ejes que no da se heredan. */

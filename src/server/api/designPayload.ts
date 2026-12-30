@@ -5,6 +5,7 @@ import { externalizeImages } from "../../core/export/exportHtml.ts";
 import { omitFontData } from "../../core/export/omitFontData.ts";
 import { designSource } from "../../core/handoff/designContext.ts";
 import { designComponents } from "../../core/handoff/componentMatch.ts";
+import { requirementLinks } from "../../core/model/devRequirements.ts";
 import { FONT_MIME } from "../../core/model/fontInfo.ts";
 import { cleanWebSvg } from "../../core/web/webSvg.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
@@ -94,10 +95,14 @@ export function designPayload(input: ReturnType<typeof handoffSource>, format: F
   const { clean, modes, fonts } = input;
   const root = clean.pages[0]!.children[0]!;
   const layers = JSON.parse(
-    JSON.stringify(root, (key, value: unknown) => (key === "code" || key === "speakerNotes" ? undefined : value)),
+    JSON.stringify(root, (key, value: unknown) => (key === "code" || key === "speakerNotes" || key === "devRequirements" ? undefined : value)),
   ) as unknown;
+  // U11: requisitos del frame entregado con el estado de su capa. Son datos; la aceptación humana nunca viaja aquí.
+  const links = requirementLinks(root);
+  const requirements = root.devRequirements?.map((r) => ({ id: r.id, text: r.text, ...(r.layer && { layer: r.layer }), link: links.get(r.id)!.state }));
   return {
     layers,
+    ...(requirements && { requirements }),
     tokens: clean.variables,
     modes,
     fonts,

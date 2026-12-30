@@ -3,6 +3,7 @@ import { dataDocumentProblem, dataNodeProblem } from "../model/dataNode.ts";
 import { responsiveProblem, responsiveExpected, responsiveEditable } from "../model/responsive.ts";
 import { remapMotion } from "../model/motion.ts";
 import { remapReceipt, importReceiptPropProblem } from "../model/importReceipt.ts";
+import { devRequirementsPropProblem, remapRequirements, requirementsKey } from "../model/devRequirements.ts";
 import { detachLostComments } from "../model/comments.ts";
 import { motionProblem } from "../model/motion.ts";
 import { codeLayerExpected, codeLayerProblem } from "../model/codeLayer.ts";
@@ -47,7 +48,7 @@ import { batchFeatures, changedSourcePages, cowDocument, onOwnedRoots, touchedPa
  */
 export type Op =
   | { op: "insert"; parent?: string | null; page?: string; index?: number; node: unknown; as?: string }
-  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedCodeConnect?: string }
+  | { op: "update"; id: string; props: unknown; expectedText?: string; expectedScope?: { page: string; root: string }; expectedPathText?: string; expectedChart?: string; expectedTable?: string; expectedVariantSet?: string; expectedResponsive?: string; expectedCodeLayer?: string; expectedDev?: string; expectedRequirements?: string; expectedCodeConnect?: string }
   | { op: "replace"; id: string; node: unknown; as?: string }
   | { op: "delete"; id: string }
   | { op: "move"; id: string; parent?: string | null; page?: string; index?: number }
@@ -633,6 +634,7 @@ function cloneWithNewIds(node: JavNode, ctx: Ctx, map: Map<string, string>): Jav
   // U10: las capas afectadas del recibo apuntan a las copias; las que no están en la copia dejan de enlazarse.
   walk([copy], (n) => {
     if (n.importReceipt) n.importReceipt = remapReceipt(n.importReceipt, map);
+    if (n.devRequirements) n.devRequirements = remapRequirements(n.devRequirements, map);
   });
   return copy;
 }
@@ -789,7 +791,7 @@ function makeCopy(doc: JavDocument, ctx: Ctx, original: JavNode, spec: CopySpec,
  * tipos, las de vector); `null` las limpia y se acepta, salvo `paths: null` en un path (se quedaría sin forma).
  */
 function assertGroupProps(node: JavNode, props: Record<string, unknown>, where: string) {
-  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props) ?? importReceiptPropProblem(node.type, props);
+  const cropMask = dataNodeProblem(node.type, props) ?? cropMaskPropProblem(node.type, props) ?? layoutGridProblem(node.type, props) ?? notePropProblem(node.type, props) ?? speakerNotesPropProblem(node.type, props) ?? devHandoffPropProblem(node.type, props) ?? devRequirementsPropProblem(node.type, props) ?? slideTransitionProblem(node.type, props) ?? importReceiptPropProblem(node.type, props);
   if (cropMask) throw new Error(`${where}: ${cropMask}`);
   const problem = isGroup(node) ? groupPropProblem(props) : vectorPropProblem(node.type, withoutMask(props));
   if (problem) throw new Error(`${where}: ${problem}`);
@@ -858,6 +860,7 @@ function applyOne(doc: JavDocument, op: Op, ctx: Ctx) {
     case "update": {
       const id = ref(ctx, op.id);
       if (op.expectedDev !== undefined && devHandoffKey(locate(doc, id)?.node) !== op.expectedDev) throw new Error('Las anotaciones dev cambiaron mientras editabas. Vuelve a abrir el borrador.');
+      if (op.expectedRequirements !== undefined && requirementsKey(locate(doc, id)?.node) !== op.expectedRequirements) throw new Error('Los requisitos cambiaron mientras editabas. Vuelve a abrir el borrador.');
       if (op.expectedCodeConnect !== undefined && JSON.stringify(locate(doc, id)?.node.codeConnect ?? null) !== op.expectedCodeConnect) throw new Error('El mapeo Code Connect cambió mientras editabas. Vuelve a abrir el borrador.');
       if (op.expectedVariantSet !== undefined && (typeof op.expectedVariantSet !== "string" || JSON.stringify(locate(doc, id)?.node.variantSet ?? null) !== op.expectedVariantSet)) {
         throw new Error("Los estados cambiaron mientras editabas. Cancela el borrador y vuelve a abrirlo.");

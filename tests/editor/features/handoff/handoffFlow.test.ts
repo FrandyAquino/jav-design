@@ -8,7 +8,7 @@ const receipt = (extra: Partial<HandoffReceipt & { current: boolean }> = {}): Ha
   version: 1, id: '00000000-0000-4000-8000-000000000001', contextId: '00000000-0000-4000-8000-000000000002', docId: 'd', frameId: 'f',
   revision: 'e-2', consumer: 'codex:user', check: 'visual', status: 'match', viewportWidth: 820, artifact: 'a'.repeat(64), at: 1, current: true, ...extra,
 });
-const base = (extra: Partial<HandoffStatus> = {}): HandoffStatus => ({ docId: 'd', frameId: 'f', revision: 'e-2', contexts: [], receipts: [], ...extra });
+const base = (extra: Partial<HandoffStatus> = {}): HandoffStatus => ({ docId: 'd', frameId: 'f', revision: 'e-2', contexts: [], receipts: [], requirementsKey: null, checks: [], ...extra });
 
 test('recorrido: sin contexto ni recibo espera, sin éxito genérico', () => {
   const model = flowModel(base(), 0);

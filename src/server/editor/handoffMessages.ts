@@ -1,10 +1,12 @@
+import { createHash } from "node:crypto";
 import type { WebSocket } from "ws";
 import { z } from "zod";
 import { refOf } from "../../core/editorProtocol.ts";
 import { isAcceptable, type ContextSummary, type HandoffStatus } from "../../core/handoff/receipts.ts";
 import { isDocumentId } from "../../core/model/documentName.ts";
 import { locate } from "../../core/model/tree.ts";
-import type { JavDocument } from "../../core/model/types.ts";
+import { REQUIREMENT_ID, requirementsKey } from "../../core/model/devRequirements.ts";
+import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { ReceiptStore } from "../handoff/receiptStore.ts";
 import type { Exclusive } from "../api/docLocks.ts";
 
@@ -30,15 +32,29 @@ const Status = z.object({ type: z.literal("handoff:status"), docId, frameId });
 const Accept = z.object({
   type: z.literal("handoff:accept"), docId, frameId, revision: z.string().max(64), receiptId: z.uuid(),
 });
+/** U11 · la persona marca un requisito como comprobado en esta revisión y con esta lista exacta. */
+const Check = z.object({
+  type: z.literal("handoff:requirement"), docId, frameId, revision: z.string().max(64),
+  requirementsKey: z.string().regex(/^[a-f0-9]{64}$/), requirementId: z.string().regex(REQUIREMENT_ID),
+  /** `withdraw`: la persona retira su comprobación vigente (corrección de un error), con las mismas garantías. */
+  action: z.enum(["check", "withdraw"]).default("check"),
+});
+const keyOf = (node: JavNode | undefined) =>
+  node?.devRequirements?.length ? createHash("sha256").update(requirementsKey(node)).digest("hex") : null;
 
 export function createHandoffMessages({ store, receipts, contexts, changed, exclusive, viewDocOf }: HandoffMessageDeps) {
   async function status(doc: string, frame: string): Promise<HandoffStatus> {
     const revision = store.headRevision(doc);
+    const node = locate(await store.get(doc), frame)?.node;
+    const key = keyOf(node);
     const list = (await receipts.list(doc)).filter((r) => r.frameId === frame);
+    const checks = (await receipts.checks(doc)).filter((c) => c.frameId === frame);
     return {
       docId: doc, frameId: frame, revision,
       contexts: contexts?.(doc, frame) ?? [],
       receipts: list.map((r) => ({ ...r, current: r.revision === revision })),
+      requirementsKey: key,
+      checks: checks.map((c) => ({ ...c, current: c.revision === revision && c.requirementsKey === key })),
     };
   }
 
@@ -48,9 +64,11 @@ export function createHandoffMessages({ store, receipts, contexts, changed, excl
     const node = locate(await store.get(doc), frame)?.node;
     if (doc !== store.active || viewDocOf(ws) !== doc) throw Error("Abre el documento de la entrega en esta ventana para continuar.");
     if (!node || node.type !== "frame") throw Error("El frame ya no existe en este documento.");
+    return node;
   }
 
   async function run(ws: WebSocket, msg: Record<string, unknown>) {
+    if (msg.type === "handoff:requirement") return checkRequirement(ws, msg);
     const accept = msg.type === "handoff:accept";
     const parsed = (accept ? Accept : Status).safeParse(msg);
     if (!parsed.success) throw Error("Solicitud de entrega no válida.");
@@ -70,6 +88,28 @@ export function createHandoffMessages({ store, receipts, contexts, changed, excl
           throw Error("El diseño cambió después de la comparación. Repite la comparación antes de aceptar.");
         if (receipt.frameId !== frame) throw Error("El recibo pertenece a otro frame.");
         if (!isAcceptable(receipt.status)) throw Error("Esta comparación no acredita la pantalla. Repite la comparación.");
+      });
+    });
+    changed(doc);
+    return status(doc, frame);
+  }
+
+  async function checkRequirement(ws: WebSocket, msg: Record<string, unknown>) {
+    const parsed = Check.safeParse(msg);
+    if (!parsed.success) throw Error("Solicitud de entrega no válida.");
+    const { docId: doc, frameId: frame, revision, requirementsKey: expected, requirementId, action } = parsed.data;
+    await exclusive(doc, async () => {
+      const node = await target(ws, doc, frame);
+      const stale = () => {
+        if (revision !== store.headRevision(doc) || keyOf(node) !== expected)
+          throw Error("Los requisitos o el diseño cambiaron. Revisa la lista actual antes de comprobar.");
+        if (!node.devRequirements?.some((r) => r.id === requirementId)) throw Error("El requisito ya no existe en este frame.");
+      };
+      stale();
+      const write = action === "withdraw" ? receipts.withdrawRequirement : receipts.checkRequirement;
+      await write({ docId: doc, frameId: frame, revision, requirementsKey: expected, requirementId }, () => {
+        if (doc !== store.active || viewDocOf(ws) !== doc) throw Error("Abre el documento de la entrega en esta ventana para continuar.");
+        stale();
       });
     });
     changed(doc);

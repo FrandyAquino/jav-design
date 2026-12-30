@@ -1,6 +1,7 @@
 import { normalizeInteractiveStates } from "../model/interactiveStates.ts";
 import { remapMotion } from "../model/motion.ts";
 import { remapPrototype } from "../model/prototype.ts";
+import { remapRequirements } from "../model/devRequirements.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import {
   MAX_AXIS_VALUES,
@@ -179,6 +180,8 @@ function cloneFresh(node: JavNode, taken: Set<string>): JavNode {
   renew(copy);
   remapPrototype([copy], ids);
   remapMotion([copy], ids);
+  // U11: los requisitos siguen a sus capas copiadas (sin huérfanos falsos).
+  walk([copy], (n) => { if (n.devRequirements) n.devRequirements = remapRequirements(n.devRequirements, ids); });
   return copy;
 }
 

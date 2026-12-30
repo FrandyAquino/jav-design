@@ -694,3 +694,7 @@ Resultados y números en `docs/sprints/sprint-07-distribution.md` › «Vista de
 - [x] Cerrar procesos y perfiles al interrumpir el verificador de captura web. Probado en macOS arm64 con SIGINT y SIGTERM en las cuatro etapas. Implementación en `3639b937`.
 - [x] Cerrar los procesos y perfiles del verificador de Electron ante SIGINT o SIGTERM, incluido el arranque temprano y la reapertura sin conexión. Implementación en `3b0d6fe9`.
 - [x] Capturar tarjetas de dashboard con sus métricas y vectores editables, y proyectar el panel principal cuando cabe en la carcasa. Implementación en `7016d58e`.
+
+## Producto 14 · U11
+
+- [x] Requisitos de aceptación del frame en Dev con comprobación humana por requisito ligada a revisión y lista exacta. QA: `scripts/check-requirements-flow.ts`.

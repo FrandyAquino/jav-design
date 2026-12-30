@@ -1,5 +1,6 @@
 import { remapMotion } from "../model/motion.ts";
 import { remapReceipt } from "../model/importReceipt.ts";
+import { remapRequirements } from "../model/devRequirements.ts";
 import { remapPrototype } from "../model/prototype.ts";
 import { cloneDocumentData } from "../model/clone.ts";
 import { interactiveComponentIds } from "../model/interactiveStates.ts";
@@ -94,13 +95,15 @@ export function pasteOps(doc: JavDocument, payload: ClipboardPayload, parentId: 
   walk(copies, (n) => { if (n.reusable && !keep.has(n.id)) demoted.add(n.id); });
   clearSlotsOf(copies, demoted);
   let hasReferences = false;
-  walk(copies, (n) => { if (n.prototype?.length || n.motion || n.importReceipt) hasReferences = true; });
+  walk(copies, (n) => { if (n.prototype?.length || n.motion || n.importReceipt || n.devRequirements) hasReferences = true; });
   if (hasReferences) {
     walk(copies, (n) => { const old = n.id; n.id = newId(taken); ids.set(old, n.id); if (!keep.has(old)) delete n.reusable; });
     remapPrototype(copies, ids);
   remapMotion(copies, ids);
     // U10: las capas del recibo apuntan a las pegadas; las que no venían en la copia se descartan y siguen en `total`.
     walk(copies, (n) => { if (n.importReceipt) n.importReceipt = remapReceipt(n.importReceipt, ids); });
+    // U11: los requisitos siguen a las capas pegadas; las ausentes quedan huérfanas a la vista.
+    walk(copies, (n) => { if (n.devRequirements) n.devRequirements = remapRequirements(n.devRequirements, ids); });
   }
   return copies.map((n, i): Op => {
     const node = hasReferences ? n as unknown as Record<string, unknown> : withoutIds(n);
