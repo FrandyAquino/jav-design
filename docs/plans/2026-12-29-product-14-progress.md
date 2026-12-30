@@ -248,3 +248,7 @@ U3 PR30 fusionado tras retrymacOS ycinco checksverdes, revisiónclara y6636suite
 U1 merged66599899 sesión52381 recogida exit0: 6709/6709 pruebas, cero fallos/omisiones/cancelaciones, 219,48s; `/tmp/jav-product-14-u1-merged-full.log`. PR29 mergeable, CI todavía pendiente; no fusionado.
 
 U6 final6174631016f0bdb92193871e20de0efe61e71c74 renombra métrica overflowFindings/local outside sin alterar guardias. Revisión independiente sin bloqueadores, 43 focalizadas y typecheck pasan. Autor49 focalizadas/gates/browser, gzip666352. Suite final serial iniciada con checkout fijo, `/tmp/jav-product-14-u6-final-{build,full}.log`.
+
+U6 sesión7763 exit0: 6634/6634, cero fallos/omisiones/cancelaciones,222,92s exact61746310; `/tmp/jav-product-14-u6-final-full.log`. CI aún pendiente, no fusionado.
+
+Integración postU3 a3ab49c3: build/typecheck/lint163/bundle668226 aprobados, logs `/tmp/jav-product-14-post-u3-*`; suite completa pendiente. U1 cinco checks verdes, PR29 fusionado merge2d21ef00 tras revisión y6709pruebas. Captura final dark-narrow de `.factory/shots/u1m/` inspeccionada: disclosures y descarga legibles. U12 iniciado conOpus desde2d21ef00, contrato separado button/link y controles heading/landmark/alt existentes.
