@@ -563,13 +563,13 @@ const STATES: Record<string, ShotState> = {
       await p.wait(300);
       expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('[aria-label="Minimapa"]')`)), "el minimapa está oculto por defecto");
       // La barra mide lo que el frame a cualquier ancho (también móvil o alejado): ningún control visible se sale; lo
-      // que no cabe pasa a «Más». Con la web viva hay dos botones más (Historial y Captura): se simulan con copias.
+      // que no cabe pasa a «Más». Con la web viva hay dos botones más (Historial, siempre visible, y Captura): se simulan con copias.
       const overflow = await p.eval<string[]>(`(() => {
         const bar = document.querySelector('[data-web-frame-bar]'), width = bar.style.width;
         const wide = bar.querySelectorAll('[data-bar-wide]'), host = wide[wide.length - 1], sample = host.querySelector('button');
-        const copies = [0, 1].map(() => host.appendChild(sample.cloneNode(true)));
+        const copies = [host.appendChild(sample.cloneNode(true)), bar.insertBefore(sample.cloneNode(true), bar.querySelectorAll(':scope > [data-bar-wide]')[1])];
         const bad = [];
-        for (let w = 96; w <= 900; w += 4) {
+        for (let w = 112; w <= 900; w += 4) {
           bar.style.width = w + "px";
           const right = bar.getBoundingClientRect().right - 4;
           const over = Math.max(0, ...[...bar.querySelectorAll('button, label')].filter((el) => el.getClientRects().length).map((el) => Math.ceil(el.getBoundingClientRect().right - right)));
@@ -586,7 +586,7 @@ const STATES: Record<string, ShotState> = {
       await p.eval(`document.querySelector('[data-web-frame-bar] button[role="radio"][aria-label^="Móvil"]')?.click()`);
       await p.wait(500);
       const mobile = await p.eval<{ bar: number; face: number }>(`(() => ({ bar: document.querySelector('[data-web-frame-bar]').getBoundingClientRect().width, face: document.querySelector('[data-jav-web-face]').getBoundingClientRect().width }))()`);
-      expect("web-frame-bar", Math.abs(mobile.bar - Math.max(mobile.face, 96)) < 2, `en móvil la barra mide lo que el frame: ${JSON.stringify(mobile)}`);
+      expect("web-frame-bar", Math.abs(mobile.bar - Math.max(mobile.face, 112)) < 2, `en móvil la barra mide lo que el frame: ${JSON.stringify(mobile)}`);
       await p.click('[data-web-frame-bar] button[aria-label="Más acciones del navegador"]');
       await p.wait(300);
       expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].some((b) => b.textContent?.includes('Convertir en capas'))`), "«Más» no muestra las acciones que no caben");

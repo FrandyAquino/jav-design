@@ -223,8 +223,9 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
           placeholder={nativeLive ? "Dirección o búsqueda" : "Dirección"}
         />
       </label>
-      <span data-bar-wide="" className="hidden @[480px]:contents">
+      {/* Historial siempre a mano con la web viva (también en móvil): es un panel propio, no cabe dentro de «Más». */}
       {nativeLive && <HistoryMenu s={capture} />}
+      <span data-bar-wide="" className="hidden @[480px]:contents">
       <div role="radiogroup" aria-label="Dispositivo" className="flex shrink-0 items-center">
         {(Object.keys(DEVICE_ICONS) as WebDevice[]).map((d) => {
           const Icon = DEVICE_ICONS[d];
@@ -272,8 +273,8 @@ function WebFrameBar({ node, web, live }: { node: JavNode; web: WebFrame; live: 
   );
 }
 
-/** Ancho mínimo de la barra: con el frame muy alejado sigue cabiendo «Interactuar» y «Más». */
-const BAR_MIN_W = 96;
+/** Ancho mínimo de la barra: con el frame muy alejado siguen cabiendo «Interactuar», Historial (vivo) y «Más». */
+const BAR_MIN_W = 112;
 const MENU_ITEM = "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-left text-[12px] text-fg transition-colors duration-150 hover:bg-panel-hi aria-disabled:text-muted/50 aria-disabled:hover:bg-transparent motion-reduce:transition-none";
 
 /** Barra estrecha (frame móvil o alejado): lo que no cabe, en un menú. Al abrirse oculta la web viva (`role="menu"`). */

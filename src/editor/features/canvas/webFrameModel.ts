@@ -49,7 +49,7 @@ export function enterWebFrameCamera(
   size: { w: number; h: number },
   opts: { inset?: number; left?: number; bottom?: number; top?: number; barMin?: number; minZoom?: number; maxZoom?: number } = {},
 ): Cam {
-  const { inset = 16, left = 64, bottom = 56, top = 0, barMin = 96, minZoom = 0.05, maxZoom = 8 } = opts;
+  const { inset = 16, left = 64, bottom = 56, top = 0, barMin = 112, minZoom = 0.05, maxZoom = 8 } = opts;
   const minX = left + inset, maxX = size.w - inset;
   const minY = top + BAR_SPACE + inset, maxY = size.h - bottom;
   const availW = Math.max(1, maxX - minX), availH = Math.max(1, maxY - minY);
