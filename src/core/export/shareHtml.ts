@@ -249,7 +249,7 @@ ${body.html}
 `;
 }
 
-const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "small", "svg", "path", ...STATIC_SEMANTICS]);
+const TAGS = new Set(["html", "head", "meta", "title", "style", "body", "header", "nav", "main", "section", "div", "span", "a", "p", "strong", "em", "small", "svg", "path", ...STATIC_SEMANTICS]);
 const ROLES: ReadonlySet<string> = new Set(STATIC_ROLES);
 const VOID = new Set(["meta"]);
 const ATTRS = new Set([

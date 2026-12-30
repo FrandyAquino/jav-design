@@ -36,7 +36,7 @@ export function bindProps(doc: JavDocument, inst: JavNode, comp: JavNode, root: 
         // U9: la prop sustituye el texto y las marcas se remapean con la misma regla (mismo texto = mismas marcas).
         if (typeof v === "string") {
           Object.assign(n, withRemappedRuns(n, { text: v }));
-          if (n.textRuns === null) delete n.textRuns;
+          if (!n.textRuns?.length) delete n.textRuns;
         }
       }
       const ref = Object.hasOwn(bind, "ref") ? bind.ref : undefined;

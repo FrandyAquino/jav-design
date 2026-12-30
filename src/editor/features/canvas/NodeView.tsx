@@ -17,7 +17,8 @@ import { VECTOR_SVG_BASE, vectorRender } from "../../../core/render/vector.ts";
 import { iconSetOf, type IconSetId } from "../../../core/render/iconSets.ts";
 import { ICON_PENDING_ATTR, useCanvasIcon } from "../../lib/canvasIcons.ts";
 import { IconGlyph } from "../../ui/IconGlyph.tsx";
-import { updateNode } from "../../services/net.ts";
+import { segmentCss, textSegments, type TextRun } from "../../../core/model/textRuns.ts";
+const EditableText = lazy(() => import("./EditableText.tsx"));
 import { useEditor } from "../../state/store.ts";
 import { useRenderDocumentState, useRenderNodeState } from "../../state/renderStore.ts";
 import { ThemeModesContext, useInheritedModes } from "./themeModes.tsx";
@@ -85,15 +86,22 @@ export const NodeView = memo(function CanvasNode({ node, parentLayout, instance,
   if (n.type === "text") {
     // Con `maxLines` el texto va en un span con line-clamp; al editar se ve entero (sin span ni recorte).
     const clamp = textClampStyle(n);
-    if (editing) return <EditableText id={n.id} text={n.text ?? ""} style={clamp ? { ...style, overflow: "visible" } : style} />;
+    if (editing) {
+      const editStyle = clamp ? { ...style, overflow: "visible" } : style;
+      return (
+        <Suspense fallback={<div {...attrs} style={editStyle}><RunsText text={n.text ?? ""} runs={n.textRuns} /></div>}>
+          <EditableText id={n.id} node={n} style={editStyle} />
+        </Suspense>
+      );
+    }
     if (clamp) {
       return (
         <div {...attrs}>
-          <span style={clamp as CSSProperties}>{n.text}</span>
+          <span style={clamp as CSSProperties}><RunsText text={n.text ?? ""} runs={n.textRuns} /></span>
         </div>
       );
     }
-    return <div {...attrs}>{n.text}</div>;
+    return <div {...attrs}><RunsText text={n.text ?? ""} runs={n.textRuns} /></div>;
   }
   if (n.type === "icon") return <IconView attrs={attrs} set={iconSetOf(n)} name={n.icon} />;
   if (isVector(n)) return <VectorView attrs={attrs} doc={doc} node={n} modes={inherited} />;
@@ -167,49 +175,10 @@ function InstanceView({ node, parentLayout }: { node: JavNode; parentLayout: Par
   return <NodeView node={expanded} parentLayout={parentLayout} instance />;
 }
 
-function EditableText({ id, text, style }: { id: string; text: string; style: CSSProperties }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const setEditing = useEditor((s) => s.setEditingText);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.focus();
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-  }, []);
-
-  const commit = () => {
-    const value = ref.current?.innerText.replace(/\n$/, "") ?? text;
-    if (value !== text) updateNode(id, { text: value });
-    setEditing(null);
-  };
-
-  return (
-    <div
-      ref={ref}
-      data-jav-id={id}
-      data-jav-type="text"
-      contentEditable="plaintext-only"
-      suppressContentEditableWarning
-      spellCheck={false}
-      style={{ ...style, outline: "none", cursor: "text", minWidth: 4 }}
-      onBlur={commit}
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === "Escape" || (e.key === "Enter" && (e.metaKey || e.ctrlKey))) {
-          e.preventDefault();
-          ref.current?.blur();
-        }
-      }}
-    >
-      {text}
-    </div>
-  );
+/** Texto con tramos (U9): un `span` por trozo con marcas; los enlaces son inertes en el lienzo (nunca `<a>`). */
+function RunsText({ text, runs }: { text: string; runs: TextRun[] | undefined }) {
+  if (!runs?.length) return <>{text}</>;
+  return <>{textSegments(text, runs).map((seg, i) => seg.bold === undefined && seg.italic === undefined && seg.href === undefined ? seg.text : <span key={i} data-jav-run="" style={segmentCss(seg)} {...(seg.href ? { "data-jav-run-href": seg.href } : {})}>{seg.text}</span>)}</>;
 }
 
 /** Nodo icono: el contenedor ya tiene su tamaño, así que mientras el fragmento carga queda vacío sin mover nada. */

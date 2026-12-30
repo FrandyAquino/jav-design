@@ -1,3 +1,4 @@
+import { textSegments, type TextRun } from "../model/textRuns.ts";
 import { tableMarkup } from "./table.ts";
 import { pathTextHtml } from "./pathText.ts";
 import { projectChart, chartSvg } from "../render/chart.ts";
@@ -73,9 +74,43 @@ export function layerAttr(node: JavNode, mode: LayerAttrs): string {
   return "";
 }
 
+/** Contenido de un texto: con `maxLines` en un span con line-clamp; en responsive, con su clase. */
+function textInner(node: JavNode, responsive: boolean, html: string): string {
+  const clamp = textClampStyle(node);
+  return responsive ? `<span class="${responsiveClass(node.id + "#text")}">${html}</span>` : clamp ? `<span style="${escapeHtml(cssText(clamp))}">${html}</span>` : html;
+}
+
+/**
+ * U9 · texto con tramos en HTML: `<a>` > `<strong>` > `<em>` con estilos explícitos (el peso 700 y la cursiva del
+ * lienzo, no los relativos del navegador); quitar una marca del nodo es un `span` con peso 400 o estilo normal.
+ * Un enlace de tramo dentro de un enlace (del nodo o de un antepasado) se escribe sin `<a>` y lo indica
+ * `omittedLink`, que el llamador declara con un comentario.
+ */
+export function runsHtml(text: string, runs: readonly TextRun[] | undefined, linksAllowed: boolean): { html: string; omittedLink: boolean } {
+  if (!runs?.length) return { html: escapeHtml(text), omittedLink: false };
+  let omittedLink = false;
+  const html = textSegments(text, runs).map((seg) => {
+    let out = escapeHtml(seg.text);
+    if (seg.italic === true) out = `<em style="font-style:italic">${out}</em>`;
+    else if (seg.italic === false) out = `<span style="font-style:normal">${out}</span>`;
+    if (seg.bold === true) out = `<strong style="font-weight:700">${out}</strong>`;
+    else if (seg.bold === false) out = `<span style="font-weight:400">${out}</span>`;
+    if (seg.href !== undefined) {
+      if (linksAllowed && isSafeHref(seg.href)) out = `<a${linkAttrs(seg.href)} style="color:inherit;text-decoration-line:underline">${out}</a>`;
+      else {
+        if (!linksAllowed) omittedLink = true;
+        out = `<span style="text-decoration-line:underline">${out}</span>`;
+      }
+    }
+    return out;
+  }).join("");
+  return { html, omittedLink };
+}
+
 /** Un enlace dentro de otro no vale en HTML: se omite el de dentro y se deja este aviso. */
 export const OMITTED_LINK_NOTE = "enlace omitido: dentro de otro enlace";
 const OMITTED_LINK = `<!-- ${OMITTED_LINK_NOTE} -->`;
+const OMITTED_RUN_LINK = `<!-- enlace de un tramo omitido: el texto ya está dentro de otro enlace -->`;
 
 // ── Iconos Material y Phosphor en línea (spec 033 · D9) ─────────────────
 
@@ -162,10 +197,10 @@ function render(doc: JavDocument, node: JavNode, parentLayout: ParentLayout, ind
   const open = `<${tag}${attrs} style="${escapeHtml(style)}"${name}>`;
 
   if (concrete.type === "text") {
-    const text = escapeHtml(concrete.text ?? "");
-    const clamp = textClampStyle(concrete);
-    const inner = responsive ? `<span class="${responsiveClass(concrete.id+"#text")}">${text}</span>` : clamp ? `<span style="${escapeHtml(cssText(clamp))}">${text}</span>` : text;
-    return `${omitted}${indent}${open}${inner}</${tag}>`;
+    const rich = runsHtml(concrete.text ?? "", concrete.textRuns, !(inLink || link !== null));
+    const text = rich.html;
+    if (rich.omittedLink) return `${omitted}${indent}${OMITTED_RUN_LINK}\n${indent}${open}${textInner(concrete, responsive, text)}</${tag}>`;
+    return `${omitted}${indent}${open}${textInner(concrete, responsive, text)}</${tag}>`;
   }
   const resolvedIcon = concrete.type === "icon" ? resolveValue(doc, concrete.icon, own) : undefined;
   const iconName = typeof resolvedIcon === "string" ? resolvedIcon : undefined;

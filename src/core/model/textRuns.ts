@@ -31,10 +31,9 @@ export const TextRunsSchema = z
       end: z.number().int().min(1),
       bold: z.boolean().optional(),
       italic: z.boolean().optional(),
-      href: z.string().refine(isSafeHref, { error: "textRuns: enlace no permitido (usa https:, http:, mailto: o tel:)" }).optional(),
+      href: z.string().refine(isSafeHref, { error: "textRuns: enlace no permitido (usa https://, mailto:, tel:, #ancla o una ruta que empiece por /)" }).optional(),
     }),
   )
-  .min(1)
   .max(TEXT_RUN_LIMITS.max, { error: `textRuns: máximo ${TEXT_RUN_LIMITS.max} tramos` });
 
 const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
@@ -65,13 +64,15 @@ export function textRunsPropProblem(type: string, props: object): string | null 
   const v = (props as Record<string, unknown>).textRuns;
   if (v === undefined || v === null) return null;
   if (type !== "text") return "textRuns: solo un nodo de texto lleva formato por tramos";
+  // `[]` solo tiene sentido en un override («sin formato» frente al del componente); en un nodo se omite.
+  if (Array.isArray(v) && v.length === 0) return "textRuns: omite el campo cuando no hay tramos";
   const text = (props as Record<string, unknown>).text;
   return textRunsProblem(typeof text === "string" ? text : "", v as TextRun[]);
 }
 
 /**
  * Override de un hijo de instancia: `textRuns` solo junto a su propio `text` (los tramos se miden sobre él);
- * un override con solo `text` toma los del componente remapeados (`effectiveRuns`).
+ * un override con solo `text` toma los del componente remapeados (`effectiveRuns`). `textRuns: []` = sin formato.
  */
 export function overrideTextRunsProblem(type: string | undefined, patch: object): string | null {
   const v = (patch as Record<string, unknown>).textRuns;
@@ -230,11 +231,15 @@ export function textSegments(text: string, runs: readonly TextRun[] | undefined)
   return out;
 }
 
-/** Peso y estilo CSS de un trozo (solo lo que contradice al nodo). */
-export function segmentCss(seg: TextMarks): { fontWeight?: number; fontStyle?: "italic" | "normal" } {
+/**
+ * Estilo CSS de un trozo (solo lo que contradice al nodo). Un enlace por tramo se ve subrayado y con el color del
+ * texto en el lienzo y en todas las exportaciones, para que se distinga sin depender de los estilos del navegador.
+ */
+export function segmentCss(seg: TextMarks): { fontWeight?: number; fontStyle?: "italic" | "normal"; textDecorationLine?: "underline" } {
   return {
     ...(seg.bold === true ? { fontWeight: 700 } : seg.bold === false ? { fontWeight: 400 } : {}),
     ...(seg.italic === true ? { fontStyle: "italic" as const } : seg.italic === false ? { fontStyle: "normal" as const } : {}),
+    ...(seg.href !== undefined ? { textDecorationLine: "underline" as const } : {}),
   };
 }
 

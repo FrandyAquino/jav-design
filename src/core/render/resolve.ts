@@ -203,7 +203,7 @@ function expand(doc: JavDocument, original: JavNode, depth: number, budget: Expa
       const applied = budget.options?.profile ? responsiveProps(patch,budget.options.profile) : patch;
       // U9: un override de solo texto conserva las marcas del componente con el mismo remapeo que una edición.
       Object.assign(n, n.type === "text" ? withRemappedRuns(n, applied) : applied);
-      if (n.textRuns === null) delete n.textRuns;
+      if (!n.textRuns?.length) delete n.textRuns;
     });
   }
   placeSlotContent(doc, inst, root);

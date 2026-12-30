@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { exportHtml } from "../../../src/core/export/exportHtml.ts";
+import { exportReact } from "../../../src/core/export/exportReact.ts";
+import { buildReactPackage } from "../../../src/core/export/reactPackage.ts";
+import { parsePptxScene } from "../../../src/core/export/pptxScene.ts";
+import { validateShareHtml } from "../../../src/core/export/shareHtml.ts";
+import { validateDocument } from "../../../src/core/model/schema.ts";
+import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
+
+/** U9: el formato por tramos sale en HTML, React, paquete y PPTX con la misma representación que el lienzo. */
+
+function docWith(children: JavNode[]): JavDocument {
+  const now = "2026-12-29T00:00:00.000Z";
+  return validateDocument({ format: "jav", version: 2, name: "Tramos", variables: {}, pages: [{ id: "p1", name: "Página", children }], meta: { createdWith: "Jav Design", createdAt: now, updatedAt: now } });
+}
+const RUNS = [{ start: 0, end: 4, bold: true }, { start: 5, end: 7, italic: true }, { start: 8, end: 11, href: "https://jav.design" }];
+const screen = (extra: Partial<JavNode> = {}): JavNode => ({ id: "screen", type: "frame", width: 400, height: 200, layout: "vertical", children: [{ id: "t", type: "text", text: "Hola 😀 ver más", textRuns: RUNS, ...extra }] });
+
+test("HTML: strong/em/a con estilos explícitos y texto escapado; sin tramos, igual que antes", () => {
+  const html = exportHtml(docWith([screen()]));
+  assert.match(html, /<strong style="font-weight:700">Hola<\/strong> <em style="font-style:italic">😀<\/em> <a href="https:\/\/jav\.design" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration-line:underline">ver<\/a> más/);
+  const plain = exportHtml(docWith([{ id: "screen", type: "frame", width: 400, height: 200, children: [{ id: "t", type: "text", text: "<b>Hola</b>" }] }]));
+  assert.match(plain, />&lt;b&gt;Hola&lt;\/b&gt;</);
+  assert.doesNotMatch(plain, /<strong|<em/);
+});
+
+test("quitar la marca del nodo: tramo bold:false / italic:false dentro de un nodo en negrita y cursiva", () => {
+  const html = exportHtml(docWith([screen({ fontWeight: 700, fontStyle: "italic", textRuns: [{ start: 0, end: 4, bold: false, italic: false }] })]));
+  assert.match(html, /<span style="font-weight:400"><span style="font-style:normal">Hola<\/span><\/span>/);
+});
+
+test("enlace de tramo dentro de un enlace del nodo: sin <a> anidado, con aviso", () => {
+  const html = exportHtml(docWith([screen({ href: "https://otro.example" })]));
+  assert.equal((html.match(/<a /g) ?? []).length, 1);
+  assert.match(html, /enlace de un tramo omitido/);
+  assert.match(html, /<span style="text-decoration-line:underline">ver<\/span>/);
+  const { tsx, warnings } = exportReact(docWith([screen({ href: "https://otro.example" })]), "screen");
+  assert.equal((tsx.match(/<a /g) ?? []).length, 1);
+  assert.ok(warnings.some((w) => /Enlace de un tramo omitido/.test(w)));
+});
+
+test("React: mismas etiquetas con clases de Tailwind", () => {
+  const { tsx } = exportReact(docWith([screen()]), "screen");
+  assert.match(tsx, /<strong className="font-bold">Hola<\/strong>\{" "\}<em className="italic">😀<\/em>\{" "\}<a href="https:\/\/jav\.design" target="_blank" rel="noopener noreferrer" className="underline text-inherit">ver<\/a>\{" más"\}/);
+});
+
+const component = (): JavNode[] => [
+  { id: "card", type: "frame", name: "Card", reusable: true, width: 200, height: 80, layout: "vertical", children: [{ id: "card-title", type: "text", text: "Precio bajo", textRuns: [{ start: 0, end: 6, italic: true }] }] },
+];
+
+test("React: la función conserva el formato del texto por defecto; una instancia con otro texto con formato se expande", () => {
+  const doc = docWith([...component(), { id: "screen", type: "frame", width: 400, height: 300, layout: "vertical", children: [
+    { id: "same", type: "instance", ref: "card" },
+    { id: "other", type: "instance", ref: "card", overrides: { "card-title": { text: "Precios bajos" } } },
+    { id: "own", type: "instance", ref: "card", overrides: { "card-title": { text: "Oferta", textRuns: [{ start: 0, end: 6, bold: true }] } } },
+  ] }]);
+  const { tsx, warnings } = exportReact(doc, "screen");
+  // Función: formato del texto por defecto y valor nuevo sin formato (con aviso honesto).
+  assert.match(tsx, /\{title === "Precio bajo" \? <><em className="italic">Precio<\/em>\{" bajo"\}<\/> : title\}/);
+  assert.ok(warnings.some((w) => /valor nuevo de la prop en tiempo de ejecución se pinta sin formato/.test(w)));
+  // Mismo texto = llamada sin prop; otro texto con formato remapeado y texto con sus propios tramos = en línea.
+  assert.match(tsx, /<Card className=/);
+  assert.match(tsx, /<em className="italic">Precios bajos<\/em>/);
+  assert.match(tsx, /<strong className="font-bold">Oferta<\/strong>/);
+});
+
+test("React: una propiedad de texto con valor distinto del predeterminado conserva su formato remapeado", () => {
+  const comps = component();
+  comps[0]!.componentProps = [{ id: "label", name: "Etiqueta", type: "text", default: "Precio bajo" }];
+  comps[0]!.children![0]!.bind = { text: "label" };
+  const doc = docWith([...comps, { id: "screen", type: "frame", width: 400, height: 300, layout: "vertical", children: [
+    { id: "def", type: "instance", ref: "card" },
+    { id: "val", type: "instance", ref: "card", propValues: { label: "Precio rebajado" } },
+  ] }]);
+  const { tsx } = exportReact(doc, "screen");
+  assert.match(tsx, /\{label === "Precio bajo" \? <><em className="italic">Precio<\/em>\{" bajo"\}<\/> : label\}/);
+  assert.match(tsx, /<em className="italic">Precio<\/em>\{" rebajado"\}/);
+  assert.doesNotMatch(tsx, /label="Precio rebajado"/);
+});
+
+test("paquete React: los enlaces se quitan (límite existente) y negrita/cursiva se conservan", () => {
+  const pkg = buildReactPackage(docWith([screen()]), "screen", { docId: "d", revision: "1" });
+  const files = pkg.files.map((f) => (typeof f.data === "string" ? f.data : "")).join("\n");
+  assert.doesNotMatch(files, /jav\.design/);
+  assert.match(files, /<strong className="font-bold">Hola<\/strong>/);
+  assert.match(files, /<em className="italic">😀<\/em>/);
+});
+
+test("compartir: el HTML con tramos pasa la validación de etiquetas", () => {
+  const html = exportHtml(docWith([screen()]));
+  const body = html.slice(html.indexOf("<body"), html.lastIndexOf("</body>") + 7);
+  const problems = validateShareHtml(`<!doctype html><html><head><meta charset="utf-8"><title>x</title></head>${body.replace(/ target="_blank"/g, "")}</html>`).problems;
+  assert.ok(!problems.some((p) => /etiqueta no permitida: (em|strong)/.test(p)), problems.join("; "));
+});
+
+test("PPTX: trozos con formato absoluto; deben coincidir con el texto", () => {
+  const base = { docId: "d", pageId: "p", revision: "1", documentHash: "a".repeat(64), warnings: [] };
+  const box = { name: "t", x: 0, y: 0, width: 100, height: 20, rotation: 0, opacity: 1, fontFace: "Inter", fontSize: 16, color: "000000", bold: false, italic: false, align: "left" as const };
+  const parts = [{ text: "Hola ", bold: true, italic: false, underline: false }, { text: "mundo", bold: false, italic: true, underline: true }];
+  const scene = parsePptxScene({ ...base, slides: [{ id: "s", name: "S", width: 100, height: 100, objects: [{ ...box, kind: "text", text: "Hola mundo", parts }] }] });
+  assert.deepEqual((scene.slides[0]!.objects[0] as { parts?: unknown }).parts, parts);
+  assert.throws(() => parsePptxScene({ ...base, slides: [{ id: "s", name: "S", width: 100, height: 100, objects: [{ ...box, kind: "text", text: "Otro", parts }] }] }), /no coinciden/);
+});

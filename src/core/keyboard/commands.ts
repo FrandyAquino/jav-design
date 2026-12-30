@@ -224,6 +224,12 @@ export const KEYBOARD_COMMANDS = [
     note: "Solo con el campo vacío; si no, Mayús+Tab navega hacia atrás." },
   { ...base, id: "composer.exitGroup", label: "Salir del modo grupo", group: "Agente", scope: "composer", keys: all(key("Escape")), typing: "targetOnly", when: "composerGroup", undocumented: true },
 
+  // ── Texto en edición (U9) ──────────────────────────────────────────────────────────────────────────────
+  { ...base, id: "textEdit.bold", label: "Negrita en la selección del texto", group: "Texto", scope: "textEdit", keys: all(key("B", P)), typing: "targetOnly", repeat: "once",
+    note: "Solo dentro del texto que se edita en el lienzo (`features/canvas/EditableText.tsx`); sin texto en edición, ⌘B no hace nada." },
+  { ...base, id: "textEdit.italic", label: "Cursiva en la selección del texto", group: "Texto", scope: "textEdit", keys: all(key("I", P)), typing: "targetOnly", repeat: "once",
+    note: "Solo dentro del texto que se edita en el lienzo. El enlace no tiene atajo: se pone desde la barra del texto (Tab)." },
+
   // ── Filas enfocadas de Capas y Páginas ─────────────────────────────────────────────────────────────────
   { ...base, id: "layerRow.contextMenu", label: "Menú de la capa", group: "Capas", scope: "layerRow", keys: all(key("F10", S), key("ContextMenu")), repeat: "once",
     note: "Primero elige la fila enfocada (puede no estar seleccionada)." },

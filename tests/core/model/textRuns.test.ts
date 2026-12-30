@@ -110,6 +110,10 @@ test("overrides y props de texto: una sola regla de remapeo; runs en override ex
   assert.throws(() => applyOps(d, [{ op: "update", id: "inst/card-title", props: { textRuns: [{ start: 0, end: 2, bold: true }] } }]), /necesita su propio text/);
   const own = applyOps(d, [{ op: "update", id: "inst/card-title", props: { text: "Oferta", textRuns: [{ start: 0, end: 6, bold: true }] } }]).doc;
   assert.deepEqual(expandInstance(own, own.pages[0]!.children[2]!)?.children?.[0]?.textRuns, [{ start: 0, end: 6, bold: true }]);
+  // `[]` en un override = sin formato frente al del componente; en un nodo se omite.
+  const bare = applyOps(d, [{ op: "update", id: "inst/card-title", props: { text: "Precio bajo", textRuns: [] } }]).doc;
+  assert.equal(expandInstance(bare, bare.pages[0]!.children[2]!)?.children?.[0]?.textRuns, undefined);
+  assert.throws(() => parseNodeInput({ type: "text", text: "a", textRuns: [] }), /omite el campo/);
   // Editar después solo el texto del override remapea sus propios tramos.
   const edited = applyOps(own, [{ op: "update", id: "inst/card-title", props: { text: "Oferta!" } }]).doc;
   assert.deepEqual(edited.pages[0]!.children[2]!.overrides?.["card-title"]?.textRuns, [{ start: 0, end: 7, bold: true }]);

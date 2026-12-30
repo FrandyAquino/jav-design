@@ -94,7 +94,7 @@ export type KeyScope =
   | "editor" | "interact" | "ide" | "home" | "canvas"
   | "pathEdit" | "pen" | "crop" | "gesture"
   | "presentation" | "prototype" | "capture" | "captureAddress" | "composer"
-  | "layerRow" | "pageRow" | "codeRuntime" | "toast" | "native";
+  | "layerRow" | "pageRow" | "codeRuntime" | "toast" | "native" | "textEdit";
 
 /** Coincidencia: `logical` usa `event.key`, `physical` usa `event.code`, `mixed` acepta las dos formas (alternativas). */
 export type KeyMatching = "logical" | "physical" | "mixed";
@@ -143,7 +143,7 @@ export type NativeOwner = "renderer" | "electron";
 export type CommandGroup =
   | "Herramientas" | "Selección" | "Edición" | "Organizar" | "Componentes" | "Vista" | "Páginas" | "Ayuda"
   | "Documento" | "Editar trazado" | "Pluma" | "Recortar" | "Arrastre" | "Presentación" | "Prototipo"
-  | "Capturar web" | "Agente" | "Capas" | "Código" | "Avisos";
+  | "Capturar web" | "Agente" | "Capas" | "Código" | "Avisos" | "Texto";
 
 export interface CommandSpec {
   /** Id estable `ámbito.acción`. */
