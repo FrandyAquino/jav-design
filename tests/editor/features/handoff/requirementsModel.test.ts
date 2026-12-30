@@ -40,3 +40,22 @@ test('borrador: tope de cinco, ids estables, texto recortado y validación en es
   assert.equal(draftValue([]), null);
   assert.deepEqual(linkableLayers(frame), [{ id: 'cta', label: 'Botón' }]);
 });
+
+test('vigencia: un cambio de snapshot la invalida al instante y un fallo o respuesta antigua no la recupera', async () => {
+  const { isStatusFresh } = await import('../../../../src/editor/features/handoff/requirementsModel.ts');
+  const d1 = {}, d2 = {};
+  let requestedFor: unknown = d1;
+  assert.equal(isStatusFresh(requestedFor, d1, false), true);
+  // Edición del diseño con la misma lista de requisitos: otro snapshot.
+  assert.equal(isStatusFresh(requestedFor, d2, false), false);
+  // Petición en curso: no vigente aunque coincida.
+  assert.equal(isStatusFresh(d2, d2, true), false);
+  // Falló la recarga: `requestedFor` no cambia y sigue inválido.
+  assert.equal(isStatusFresh(requestedFor, d2, false), false);
+  // Respuesta de una petición enviada con d1 que llega tarde: sigue inválido.
+  requestedFor = d1;
+  assert.equal(isStatusFresh(requestedFor, d2, false), false);
+  requestedFor = d2;
+  assert.equal(isStatusFresh(requestedFor, d2, false), true);
+  assert.equal(isStatusFresh(null, null, false), false);
+});

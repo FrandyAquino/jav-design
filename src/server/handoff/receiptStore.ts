@@ -24,6 +24,9 @@ const FileSchema = z.object({
   checks: z.array(z.unknown()).max(MAX_REQUIREMENT_CHECKS * 2).optional(),
 });
 interface Entries { receipts: HandoffReceipt[]; checks: RequirementCheck[] }
+type CheckKey = Pick<RequirementCheck, "frameId" | "revision" | "requirementsKey" | "requirementId">;
+const sameCheck = (a: CheckKey, b: CheckKey) =>
+  a.frameId === b.frameId && a.revision === b.revision && a.requirementsKey === b.requirementsKey && a.requirementId === b.requirementId;
 
 export function createReceiptStore({ dir, now = Date.now, log = console.warn }: ReceiptStoreOptions) {
   const queues = new Map<string, Promise<unknown>>();
@@ -100,12 +103,20 @@ export function createReceiptStore({ dir, now = Date.now, log = console.warn }: 
     checkRequirement(entry: Omit<RequirementCheck, "version" | "at">, validate: () => void) {
       return serial(entry.docId, async () => {
         const current = await read(entry.docId);
-        if (current.checks.some((c) => c.frameId === entry.frameId && c.revision === entry.revision && c.requirementsKey === entry.requirementsKey && c.requirementId === entry.requirementId))
-          throw Error("Este requisito ya está comprobado en esta revisión.");
+        if (current.checks.some((c) => sameCheck(c, entry))) throw Error("Este requisito ya está comprobado en esta revisión.");
         validate();
         const check = RequirementCheckSchema.parse({ ...entry, version: 1, at: now() });
         await write(entry.docId, { ...current, checks: [check, ...current.checks].slice(0, MAX_REQUIREMENT_CHECKS) });
         return check;
+      });
+    },
+    /** U11 · retirar una comprobación vigente marcada por error. Las históricas no se tocan: son registro. */
+    withdrawRequirement(entry: Omit<RequirementCheck, "version" | "at">, validate: () => void) {
+      return serial(entry.docId, async () => {
+        const current = await read(entry.docId);
+        if (!current.checks.some((c) => sameCheck(c, entry))) throw Error("No hay una comprobación vigente de este requisito para retirar.");
+        validate();
+        await write(entry.docId, { ...current, checks: current.checks.filter((c) => !sameCheck(c, entry)) });
       });
     },
     /** `check` revalida dentro de la cola (revisión vigente, recibo esperado); lanza si no procede. */

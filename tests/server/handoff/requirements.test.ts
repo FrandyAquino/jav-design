@@ -114,3 +114,29 @@ test("autoridad: un llamante administrado o el chat no pueden comprobar ni escri
   assert.deepEqual(st.checks, []);
   assert.equal(copy.devRequirements![0]!.layer !== "txt", true);
 });
+
+test("retirar: solo la persona, la comprobación vigente, con las mismas garantías; las históricas se conservan", async (t) => {
+  const s = await setup(t);
+  assert.match((await s.check("r1", { action: "withdraw" })).error!, /No hay una comprobación vigente/);
+  await s.check("r1");
+  const status = (await s.editor({ type: "handoff:status" })).result!;
+  const withdraw = (extra: Record<string, unknown> = {}) =>
+    s.editor({ type: "handoff:requirement", action: "withdraw", revision: status.revision, requirementsKey: status.requirementsKey, requirementId: "r1", ...extra });
+  s.setVisible(undefined);
+  assert.match((await withdraw()).error!, /esta ventana/);
+  s.setVisible(s.store.active);
+  assert.match((await withdraw({ revision: "x-1" })).error!, /cambiaron/);
+  assert.match((await withdraw({ requirementsKey: "a".repeat(64) })).error!, /cambiaron/);
+  assert.match((await withdraw({ action: "borrar" })).error!, /no válida/);
+  const done = await withdraw();
+  assert.equal(done.ok, true);
+  assert.deepEqual(done.result!.checks, []);
+  // Volver a comprobar tras retirar es posible; una comprobación histórica no se puede retirar.
+  await s.check("r1");
+  await s.rpc.batch!({ ops: [{ op: "update", id: "card", props: { name: "Otra" } }] });
+  const after = (await s.editor({ type: "handoff:status" })).result!;
+  assert.match((await s.editor({ type: "handoff:requirement", action: "withdraw", revision: after.revision, requirementsKey: after.requirementsKey, requirementId: "r1" })).error!, /No hay una comprobación vigente/);
+  assert.deepEqual(after.checks.map((c) => c.current), [false]);
+  // Sin vía por RPC.
+  assert.equal(Object.keys(s.rpc).some((k) => /withdraw|requirement/i.test(k)), false);
+});

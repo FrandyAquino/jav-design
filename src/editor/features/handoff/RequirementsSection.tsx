@@ -19,7 +19,7 @@ const EVIDENCE: Record<Evidence, { icon: typeof UserCheck; color: string; label:
  * humana por el WS del editor que el servidor liga a documento, frame, revisión y lista exacta.
  */
 export default function RequirementsSection({ frame, status, fresh, busy, onStatus }: {
-  frame: JavNode; status: HandoffStatus | null; fresh: boolean; busy: boolean; onStatus: (s: HandoffStatus) => void;
+  frame: JavNode; status: HandoffStatus | null; fresh: boolean; busy: boolean; onStatus: (s: HandoffStatus, sentFor: unknown) => void;
 }) {
   const docId = useEditor((s) => s.docId), page = useEditor((s) => s.pageId), connected = useEditor((s) => s.connected);
   const [draft, setDraft] = useState<{ rows: DraftRow[]; expected: string } | null>(null);
@@ -38,13 +38,15 @@ export default function RequirementsSection({ frame, status, fresh, busy, onStat
       .then(() => setDraft(null), (e: Error) => setError(e.message))
       .finally(() => { once.current = false; setSaving(false); });
   };
-  const check = (requirementId: string) => {
+  const check = (requirementId: string, action: 'check' | 'withdraw') => {
     if (!status?.requirementsKey || checking) return;
     setChecking(requirementId); setError('');
-    requestHandoff({ type: 'handoff:requirement', docId, frameId: frame.id, revision: status.revision, requirementsKey: status.requirementsKey, requirementId })
-      .then((value) => onStatus(value as HandoffStatus), (e: Error) => setError(e.message))
+    const sent = useEditor.getState().doc;
+    requestHandoff({ type: 'handoff:requirement', docId, frameId: frame.id, revision: status.revision, requirementsKey: status.requirementsKey, requirementId, action })
+      .then((value) => onStatus(value as HandoffStatus, sent), (e: Error) => setError(e.message))
       .finally(() => setChecking(null));
   };
+  const canAct = fresh && !busy && connected && !!status?.requirementsKey && checking === null;
   const reveal = (id: string) => {
     const editor = useEditor.getState();
     if (editor.doc && findResolved(editor.doc, id)) editor.setSelection([id]);
@@ -111,15 +113,19 @@ export default function RequirementsSection({ frame, status, fresh, busy, onStat
                 <Link2 size={12} aria-hidden /> {row.layerName}
               </button>}
               {row.link === 'orphaned' && <p className="flex items-center gap-1 text-[11px] text-[var(--shell-amber)]"><TriangleAlert size={12} aria-hidden /> La capa enlazada ya no está en este frame. Edita el requisito para enlazar otra.</p>}
-              {row.evidence !== 'current' && <button type="button" className="jav-btn self-start" disabled={!fresh || busy || !connected || !status?.requirementsKey || checking !== null}
-                onClick={() => check(row.req.id)} aria-label={`Marcar como comprobado: ${row.req.text}`}>
+              {row.evidence !== 'current' ? <button type="button" className="jav-btn self-start" disabled={!canAct}
+                onClick={() => check(row.req.id, 'check')} aria-label={`Marcar como comprobado: ${row.req.text}`} data-jav-requirement-action="check">
                 {checking === row.req.id ? 'Registrando…' : 'Lo he comprobado'}
+              </button> : <button type="button" className="jav-btn self-start" disabled={!canAct}
+                onClick={() => check(row.req.id, 'withdraw')} aria-label={`Retirar mi comprobación: ${row.req.text}`} data-jav-requirement-action="withdraw"
+                data-tip="Si lo marcaste por error. Las comprobaciones de revisiones anteriores se conservan.">
+                {checking === row.req.id ? 'Retirando…' : 'Retirar comprobación'}
               </button>}
             </div>
           </li>;
         })}
       </ol>
-      {!fresh && <p role="status" className="text-[11px] text-[var(--shell-muted)]">Actualizando el estado de los requisitos…</p>}
+      {!fresh && <p role="status" className="text-[11px] text-[var(--shell-muted)]">Estado de los requisitos sin confirmar para este cambio. Se actualiza solo; si falla, usa Reintentar.</p>}
       <p className="text-[11px] leading-[14px] text-[var(--shell-faint)]">Solo una persona marca un requisito. La comparación visual del frame no comprueba requisitos uno a uno y cualquier cambio del diseño deja las comprobaciones como históricas.</p>
     </>}
     {error && <p role="alert" className="text-[11px] text-[var(--shell-danger)]">{error}</p>}

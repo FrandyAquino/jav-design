@@ -154,7 +154,7 @@ Para una sola raíz con el encargo resuelto, agrupa secciones compatibles. Mant�
 
 Para consultar un ejemplo canónico usa `jav_get_reference` con el id de la guía `referencias` y el modo `claro` u `oscuro`. Reserva `jav_import_kit` para crear copias editables. La imagen de referencia nunca acredita la entrega de un frame del proyecto.
 
-Requisitos de aceptación (U11): `devRequirements` en el frame (≤ 5, texto inerte, capa opcional) se edita por ops y viaja en el contexto de diseño. La comprobación por requisito es humana, privada y solo por el WS del editor (`handoff:requirement`), ligada a revisión y lista exacta. Ver `docs/sprints/sprint-11-handoff.md`.
+Requisitos de aceptación (U11): `devRequirements` en el frame (≤ 5, texto inerte, capa opcional) se edita por ops y viaja en el contexto de diseño. La comprobación por requisito es humana, privada y solo por el WS del editor (`handoff:requirement`, con `action: "withdraw"` para retirarla), ligada a revisión y lista exacta. Ver `docs/sprints/sprint-11-handoff.md`.
 
 Recibos de entrega (U3): solo la CLI local firmada, con consentimiento y la referencia que obtuvo esa misma ejecución, registra la comparación de un contexto cuyo dueño es una ruta MCP autenticada (`DESIGN_CONSUMER`, nunca un parámetro). El historial privado está en `server/handoff/`. Solo la persona acepta por el WS del editor. Cualquier revisión nueva deja el recibo histórico. Ver `docs/agents/design-handoff.md#recibos-de-comparación`.
 

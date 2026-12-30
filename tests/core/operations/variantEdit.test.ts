@@ -318,3 +318,14 @@ test("las variantes del conjunto quedan válidas para variantSetInfo", () => {
   const info = variantSetInfo(doc, setId);
   assert.deepEqual(info?.variants.map((v) => v.id), ["b-sm", "b-md", "b-lg"]);
 });
+
+test("U11: añadir variante remapea las capas de los requisitos (sin huérfanos falsos)", () => {
+  const before = fixture();
+  node(before, "b-md").devRequirements = [{ id: "r1", text: "Icono visible", layer: "b-md-icon" }];
+  const plan = addVariantOps(before, "b-md");
+  const doc = apply(before, plan);
+  const copy = locate(doc, "b-md")!.parent!.children![1]!;
+  const layer = copy.devRequirements![0]!.layer!;
+  assert.notEqual(layer, "b-md-icon");
+  assert.equal(copy.children!.some((c) => c.id === layer), true);
+});

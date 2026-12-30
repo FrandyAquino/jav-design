@@ -5,7 +5,7 @@ import type { JavNode } from '../../../core/model/types.ts';
 import { findResolved } from '../../../core/render/resolve.ts';
 import { requestHandoff } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
-import { requirementsKey } from '../../../core/model/devRequirements.ts';
+import { isStatusFresh } from './requirementsModel.ts';
 import RequirementsSection from './RequirementsSection.tsx';
 import { flowModel, mappedComponents, scoreLabel, STATUS_LABEL, type StepTone } from './handoffFlow.ts';
 
@@ -25,10 +25,10 @@ const COMMANDS = 'jav handoff reference "$CONTEXT_ID" <ancho>\njav handoff compa
 export default function HandoffFlow({ frame }: { frame: JavNode }) {
   const docId = useEditor((s) => s.docId), doc = useEditor((s) => s.doc), connected = useEditor((s) => s.connected);
   const [status, setStatus] = useState<HandoffStatus | null>(null);
-  // U11: lista de requisitos con la que se pidió el estado; si cambia, la evidencia no se presenta como vigente.
-  const [statusKey, setStatusKey] = useState<string | null>(null);
-  const frameRef = useRef(frame);
-  frameRef.current = frame;
+  // U11: snapshot del documento con el que se pidió el estado vigente; cualquier otro lo invalida (`isStatusFresh`).
+  const [statusFor, setStatusFor] = useState<unknown>(null);
+  const docRef = useRef(doc);
+  docRef.current = doc;
   // Error de consulta (se limpia al recargar) y de aceptación (se conserva tras recargar para explicar el rechazo).
   const [loadError, setLoadError] = useState(''), [acceptError, setAcceptError] = useState(''), [loading, setLoading] = useState(false);
   const [reviewedFor, setReviewedFor] = useState<string | null>(null), [accepting, setAccepting] = useState(false);
@@ -40,10 +40,10 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
   const load = useCallback(() => {
     if (!docId || !connected) return;
     const mine = ++seq.current;
-    const key = requirementsKey(frameRef.current);
+    const sent = docRef.current;
     setLoading(true);
     requestHandoff({ type: 'handoff:status', docId, frameId }).then(
-      (value) => { if (mine === seq.current) { setStatus(value as HandoffStatus); setStatusKey(key); setLoadError(''); setNow(Date.now()); } },
+      (value) => { if (mine === seq.current) { setStatus(value as HandoffStatus); setStatusFor(sent); setLoadError(''); setNow(Date.now()); } },
       (e: Error) => { if (mine === seq.current) setLoadError(e.message); },
     ).finally(() => { if (mine === seq.current) setLoading(false); });
   }, [docId, frameId, connected]);
@@ -74,8 +74,9 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
     if (!current || !status || accepting) return;
     setAccepting(true);
     setAcceptError('');
+    const sent = docRef.current;
     requestHandoff({ type: 'handoff:accept', docId, frameId, revision: status.revision, receiptId: current.id }).then(
-      (value) => { setStatus(value as HandoffStatus); setStatusKey(requirementsKey(frameRef.current)); },
+      (value) => { setStatus(value as HandoffStatus); setStatusFor(sent); },
       (e: Error) => { setAcceptError(e.message); load(); },
     ).finally(() => setAccepting(false));
   };
@@ -112,8 +113,8 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
           </li>;
         })}
       </ol>
-      <RequirementsSection frame={frame} status={status} busy={loading || accepting} fresh={!loading && statusKey === requirementsKey(frame)}
-        onStatus={(s) => { setStatus(s); setStatusKey(requirementsKey(frameRef.current)); }} />
+      <RequirementsSection frame={frame} status={status} busy={loading || accepting} fresh={isStatusFresh(statusFor, doc, loading)}
+        onStatus={(s, sent) => { setStatus(s); setStatusFor(sent); }} />
       {current && current.status !== 'match' && current.failedRegions?.length ? <div className="flex flex-col gap-1">
         <p className="text-[11px] font-semibold text-[var(--shell-ink)]">Capas con diferencias</p>
         <ul className="m-0 flex list-none flex-wrap gap-1 p-0">

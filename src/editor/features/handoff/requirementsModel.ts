@@ -59,3 +59,11 @@ export function draftValue(rows: DraftRow[]): DevRequirement[] | null {
     return { id: r.id, text, ...(r.layer && { layer: r.layer }) };
   });
 }
+
+/**
+ * Vigencia del estado del servidor en el panel: solo es vigente si se pidió con el mismo snapshot del documento que
+ * se ve ahora y no hay otra petición en curso. Cualquier delta (también uno que no toca los requisitos) lo invalida
+ * al instante; un fallo o una respuesta de una petición anterior lo dejan inválido hasta una respuesta correcta.
+ */
+export const isStatusFresh = (requestedFor: unknown, current: unknown, loading: boolean) =>
+  !loading && requestedFor != null && requestedFor === current;

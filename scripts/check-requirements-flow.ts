@@ -113,6 +113,38 @@ try {
   checks.push({ name: "deshacer no recupera la vigencia", ok: (await attr(s, "r1", "evidence")) === "historical" });
   await viewport(s, 1600);
 
+  // Retirar una comprobación hecha por error (teclado), con estado ocupado y vuelta a comprobar.
+  const action = (id: string) => js<string | null>(s, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]')?.dataset.javRequirementAction ?? null`);
+  const press = async (id: string) => {
+    await expect(`acción de ${id} habilitada`, () => js<boolean>(s, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]')?.disabled === false`));
+    await js(s, `document.querySelector('[data-jav-requirement="${id}"] [data-jav-requirement-action]').focus()`);
+    await enter(s);
+  };
+  await expect("r1 se puede volver a comprobar", async () => (await action("r1")) === "check");
+  await press("r1");
+  await expect("comprobado de nuevo", async () => (await attr(s, "r1", "evidence")) === "current" && (await action("r1")) === "withdraw");
+  await shot(s, "8-retirar-disponible-oscuro-ancho");
+  await press("r1");
+  await expect("retirada humana: deja de ser vigente", async () => (await attr(s, "r1", "evidence")) !== "current" && (await action("r1")) === "check");
+  await shot(s, "9-retirada-oscuro-ancho");
+
+  // Recarga fallida tras una edición que no toca los requisitos: la evidencia no vuelve a mostrarse vigente.
+  await press("r1");
+  await expect("vigente antes de la edición", async () => (await attr(s, "r1", "evidence")) === "current");
+  await js(s, `(() => { const send = WebSocket.prototype.send; window.__u11send = send; WebSocket.prototype.send = function (data) {
+    if (typeof data === "string" && data.includes('"handoff:status"')) data = data.replace(/"docId":"[^"]*"/, '"docId":"no-existe"');
+    return send.call(this, data); }; })()`);
+  await s.rpc("batch", { ops: [{ op: "update", id: "title", props: { name: "Título editado" } }] });
+  await expect("edición sin cambiar requisitos invalida al instante", async () => (await attr(s, "r1", "evidence")) !== "current");
+  await expect("la recarga falla con error visible", () => js<boolean>(s, `!!document.querySelector('[data-jav-handoff-flow] [role=alert]')`));
+  await new Promise((r) => setTimeout(r, 800));
+  checks.push({ name: "tras el fallo sigue sin vigencia", ok: (await attr(s, "r1", "evidence")) !== "current" });
+  checks.push({ name: "tras el fallo no se puede comprobar ni retirar", ok: await js<boolean>(s, `document.querySelector('[data-jav-requirement="r1"] [data-jav-requirement-action]')?.disabled === true`) });
+  await shot(s, "10-recarga-fallida-oscuro-ancho");
+  await js(s, `(() => { WebSocket.prototype.send = window.__u11send; })()`);
+  await click(s, '[data-jav-handoff-flow] [role=alert] button');
+  await expect("recarga correcta: histórica según el servidor", async () => (await attr(s, "r1", "evidence")) === "historical");
+
   checks.push({ name: "sin errores de JavaScript", ok: s.page.errors.length === 0 });
   await writeFile(join(out, "report.json"), JSON.stringify({ checks, shots, errors: s.page.errors }, null, 2) + "\n");
   for (const c of checks) console.log(c.ok ? "✔" : "✖", c.name);

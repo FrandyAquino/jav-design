@@ -36,6 +36,8 @@ const Accept = z.object({
 const Check = z.object({
   type: z.literal("handoff:requirement"), docId, frameId, revision: z.string().max(64),
   requirementsKey: z.string().regex(/^[a-f0-9]{64}$/), requirementId: z.string().regex(REQUIREMENT_ID),
+  /** `withdraw`: la persona retira su comprobación vigente (corrección de un error), con las mismas garantías. */
+  action: z.enum(["check", "withdraw"]).default("check"),
 });
 const keyOf = (node: JavNode | undefined) =>
   node?.devRequirements?.length ? createHash("sha256").update(requirementsKey(node)).digest("hex") : null;
@@ -95,7 +97,7 @@ export function createHandoffMessages({ store, receipts, contexts, changed, excl
   async function checkRequirement(ws: WebSocket, msg: Record<string, unknown>) {
     const parsed = Check.safeParse(msg);
     if (!parsed.success) throw Error("Solicitud de entrega no válida.");
-    const { docId: doc, frameId: frame, revision, requirementsKey: expected, requirementId } = parsed.data;
+    const { docId: doc, frameId: frame, revision, requirementsKey: expected, requirementId, action } = parsed.data;
     await exclusive(doc, async () => {
       const node = await target(ws, doc, frame);
       const stale = () => {
@@ -104,7 +106,8 @@ export function createHandoffMessages({ store, receipts, contexts, changed, excl
         if (!node.devRequirements?.some((r) => r.id === requirementId)) throw Error("El requisito ya no existe en este frame.");
       };
       stale();
-      await receipts.checkRequirement({ docId: doc, frameId: frame, revision, requirementsKey: expected, requirementId }, () => {
+      const write = action === "withdraw" ? receipts.withdrawRequirement : receipts.checkRequirement;
+      await write({ docId: doc, frameId: frame, revision, requirementsKey: expected, requirementId }, () => {
         if (doc !== store.active || viewDocOf(ws) !== doc) throw Error("Abre el documento de la entrega en esta ventana para continuar.");
         stale();
       });
