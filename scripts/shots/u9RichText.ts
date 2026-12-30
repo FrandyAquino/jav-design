@@ -72,7 +72,7 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
       const name = `u9-rich-text-${theme}${narrow ? "-narrow" : ""}`;
       states[name] = {
         about: `U9: negrita, cursiva y enlace por tramos con IME y conflicto (${theme}${narrow ? ", estrecho" : ""})`,
-        timeout: 180_000,
+        timeout: 300_000,
         run: async (p) => {
           const previous = (await ctx.rpc<{ active: string }>("listDocuments", {})).active;
           const { id: docId } = await ctx.rpc<{ id: string }>("createDocument", { name: `shot-u9-${theme}${narrow ? "-n" : ""}`, template: "blank" });
@@ -301,6 +301,31 @@ export function statesU9RichText(ctx: S8Ctx): Record<string, S8State> {
               await p.eval(`WebSocket.prototype.send = window.__u9Send2`);
               const va = await node("u9-va");
               ctx.expect(name, va.text === VA + "Z" && JSON.stringify(va.textRuns?.[0]) === JSON.stringify({ start: 0, end: 5, bold: true, italic: true }), `el servidor tiene solo el lote aceptado (${JSON.stringify(va)})`);
+            }
+
+            // 15b. Envío sin respuesta (el lote sale pero no llega confirmación: resultado desconocido). Formato + salir en
+            // cola, luego otro formato: en total un único lote, el aviso se mantiene, el formato no se aplica y Esc sale.
+            if (theme === "light" && !narrow) {
+              await p.eval(`(() => { const send = WebSocket.prototype.send; window.__u9Send3 = send; window.__u9Ops3 = 0; WebSocket.prototype.send = function (data) { if (typeof data === "string" && data.includes('"type":"ops"')) { window.__u9Ops3++; return; } return send.call(this, data); }; })()`);
+              ctx.expect(name, await dblclick(p, "u9-va"), "se edita con envío sin respuesta");
+              await p.eval(select(0, 5));
+              await key(p, "b", "KeyB", 66, undefined, META);
+              await p.eval(select(VA.length + 1, VA.length + 1));
+              await p.send("Input.insertText", { text: "W" });
+              await p.eval(`(${EDITOR})?.blur()`);
+              ctx.expect(name, await until(p, `!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`, 45000), "resultado desconocido: aviso persistente");
+              await p.eval(`(${EDITOR})?.focus()`);
+              await p.eval(select(0, 5));
+              await key(p, "i", "KeyI", 73, undefined, META);
+              await p.wait(1500);
+              ctx.expect(name, await p.eval<boolean>(`!!${BAR}?.querySelector('[role="alert"]')?.textContent?.includes('no pudo comprobar el resultado')`), "el aviso no se borra al intentar formatear");
+              ctx.expect(name, (await p.eval<number>("window.__u9Ops3")) === 1, `un único lote en total (${await p.eval<number>("window.__u9Ops3")})`);
+              ctx.expect(name, (await p.eval<string>(vaText)).endsWith("W"), "lo escrito se conserva");
+              await ctx.shotAs(p, `${name}-unknown-send`);
+              await key(p, "Escape", "Escape", 27);
+              ctx.expect(name, await until(p, `!${EDITOR}`), "Esc sale de la edición bloqueada");
+              ctx.expect(name, (await p.eval<number>("window.__u9Ops3")) === 1, "salir no reenvía");
+              await p.eval(`WebSocket.prototype.send = window.__u9Send3`);
             }
 
             // 10. Cambiar de documento con una edición abierta: no se guarda en ningún documento ni se cierra otra edición.

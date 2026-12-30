@@ -5,7 +5,7 @@ import { linkAt, rangeHas, remapRuns, setLink, toggleMark, type BaseMarks, type 
 import type { JavNode } from "../../../core/model/types.ts";
 import { boundEditOps } from "../../../core/operations/instanceOps.ts";
 import { keyPlatform } from "../../lib/keyboardScope.ts";
-import { confirmPendingEdits, sendConfirmedOps } from "../../services/net.ts";
+import { confirmPendingEdits, sendConfirmedOps, UnknownSaveOutcome } from "../../services/net.ts";
 import { matchesCommand } from "../../state/appHotkeys.ts";
 import { useEditor } from "../../state/store.ts";
 import { editorText, paintRuns, readSelection, writeSelection } from "./richTextDom.ts";
@@ -129,6 +129,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   // Un resultado sin comprobar bloquea esta edición: ni lo que ya estaba en cola ni nada posterior se envía (aunque la
   // guarda lo rechazaría). Solo se sale con Esc, sin reenviar.
   const uncertain = useRef(false);
+  const [latched, setLatched] = useState(false);
+  const latch = () => { uncertain.current = true; setLatched(true); };
   const doSave = async (): Promise<boolean> => {
     if (uncertain.current || !current()) return false;
     const target = pin.current!;
@@ -146,8 +148,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       if (!current()) return false;
       const outcome = reconcileConfirmed(reached ? confirmedState(useEditor.getState().doc, id) : null, snapshot);
       if (outcome.kind === "uncertain") {
-        uncertain.current = true;
-        setError(UNCERTAIN_SAVE);
+        latch();
         return false;
       }
       const next = outcome.state;
@@ -179,6 +180,11 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       return true;
     } catch (err) {
       if (!current()) return false;
+      // Enviado sin respuesta (plazo o conexión perdida): resultado desconocido, igual que una revisión inalcanzable.
+      if (err instanceof UnknownSaveOutcome) {
+        latch();
+        return false;
+      }
       const message = err instanceof Error ? err.message.replace(/^op\[\d+\]: /, "") : "No se pudo guardar el texto.";
       setError(`${message} Tu borrador sigue abierto; pulsa Esc para descartarlo.`);
       return false;
@@ -232,7 +238,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
   };
 
   const format = (mark: "bold" | "italic") => {
-    if (bound || composing.current) return;
+    // Bloqueada por un resultado sin comprobar: el formato no se aplica y el aviso permanece.
+    if (bound || composing.current || uncertain.current) return;
     const s = selection();
     if (!s) {
       setError("Selecciona parte del texto para darle formato.");
@@ -244,7 +251,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
 
   const openLink = () => {
     const s = selection();
-    if (bound || !s) {
+    if (bound || uncertain.current || !s) {
       if (!s) setError("Selecciona parte del texto para enlazarla.");
       return;
     }
@@ -300,7 +307,8 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     }
     if (e.key === "Escape") {
       e.preventDefault();
-      if (error) setEditing(null);
+      // Con un error o con la edición bloqueada, Esc cierra sin guardar ni reenviar.
+      if (error || uncertain.current) setEditing(null);
       else ref.current?.blur();
       return;
     }
@@ -322,6 +330,10 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
     e.stopPropagation();
     if (e.key === "Escape") {
       e.preventDefault();
+      if (uncertain.current) {
+        setEditing(null);
+        return;
+      }
       if (link) setLinkState(null);
       backToText();
       return;
@@ -360,7 +372,9 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
       {rect && createPortal(
         <div ref={barRef} className={css.bar} style={{ top, left }} role="toolbar" aria-label="Formato del texto" onKeyDown={onBarKeyDown} onPointerDown={(e) => { if (!(e.target instanceof HTMLInputElement)) e.preventDefault(); }}
           onBlur={(e) => { if (e.relatedTarget !== ref.current && !inBar(e.relatedTarget)) finish(); }}>
-          {bound ? (
+          {latched ? (
+            <span className={css.error} role="alert">{UNCERTAIN_SAVE} El formato queda desactivado; tu texto sigue en el borrador.</span>
+          ) : bound ? (
             <span className={css.note}>Texto vinculado a una propiedad: el formato se edita en el componente.</span>
           ) : link ? (
             <>
@@ -380,7 +394,7 @@ export default function EditableText({ id, node, style }: { id: string; node: Ja
               <button type="button" className="jav-btn" disabled={!hasSelection} onClick={openLink}>Enlace…</button>
             </>
           )}
-          {error && <span className={css.error} role="alert">{error}</span>}
+          {error && !latched && <span className={css.error} role="alert">{error}</span>}
         </div>,
         document.body,
       )}

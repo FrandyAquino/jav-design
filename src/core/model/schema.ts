@@ -17,7 +17,7 @@ import { isSafeColor, isSafeFont, isSafeFontFile, isSafeHref, isSafeIdent, isSaf
 import { disallowedGroupKeys, groupPropProblem } from "./group.ts";
 import { isPathDataError, parsePathData } from "./path.ts";
 import { disallowedVectorKeys, MAX_COORD, MAX_PATH_DATA, MAX_PATH_POINTS, MAX_POINT_COUNT, MAX_SUBPATHS, MIN_INNER_RADIUS, MIN_POINT_COUNT, pathPointTotal, vectorPropProblem } from "./vector.ts";
-import { locate, walk } from "./tree.ts";
+import { walk } from "./tree.ts";
 import { breakComponentCycles, componentCycleMessage, componentCycles } from "./componentCycles.ts";
 import { isValidCrop } from "./crop.ts";
 import { CROP_RANGE_MESSAGE, cropMaskPropProblem, disallowedCropMaskKeys, withoutMask } from "./mask.ts";
@@ -28,7 +28,7 @@ import { ImportReceiptSchema, importReceiptPropProblem } from "./importReceipt.t
 import { devAnnotationProblem, devHandoffPropProblem, DEV_ANNOTATION_MAX } from './devHandoff.ts';
 import { DevRequirementsSchema, devRequirementsPropProblem } from './devRequirements.ts';
 import { TextRunsSchema, overrideTextRunsProblem, textRunsPropProblem } from './textRuns.ts';
-import { effectiveTextRunsProblem, overCapLayers } from './textRunsEffective.ts';
+import { effectiveTextRunsProblem } from './textRunsEffective.ts';
 import { codeConnectProblem, codeConnectPropProblem, checkCodeConnect } from './codeConnect.ts';
 import { MAX_AXIS_VALUES, MAX_VARIANT_AXES, VARIANT_NAME_MAX } from "./componentVariants.ts";
 import { MAX_COMPONENT_PROPS, MAX_PROP_TEXT, MAX_SWAP_PREFERRED, PROP_ID, RESERVED_PROP_IDS, repairComponentModel } from "./componentProps.ts";
@@ -1081,17 +1081,9 @@ export function repairDocument(raw: JavDocument | JavDocumentV1): string[] {
   });
   const motionRootIds = new Set(pages.flatMap(p => p.children.filter(n => n.type === "frame" && !n.note).map(n => n.id)));
   for (const p of pages) walk(p.children, n => { if (n.motion && !motionRootIds.has(n.id)) { delete n.motion; dropped.push(`${n.id}.motion`); } });
-  // U9: un texto resuelto de instancia por encima del tope conserva su texto (y las propiedades de la instancia):
-  // solo pierde el formato de esa capa, con un override explícito sin tramos que lo deja dicho.
-  for (const fix of overCapLayers(doc)) {
-    const inst = locate(doc, fix.instance)?.node;
-    if (!inst) continue;
-    const overrides = (inst.overrides ??= {});
-    const current = Object.hasOwn(overrides, fix.key) ? overrides[fix.key] : undefined;
-    const patch = { ...(current ?? {}), text: fix.text, textRuns: [] };
-    Object.defineProperty(overrides, fix.key, { value: patch, enumerable: true, writable: true, configurable: true });
-    dropped.push(`${fix.instance}/${fix.key}.textRuns`);
-  }
+  // U9: un texto RESUELTO de instancia por encima del tope (props/overrides que remapean un formato del componente) no
+  // se repara: arreglarlo exigiría tocar componentes compartidos o perder formato válido. `validateDocument` lo
+  // rechaza con un error preciso y el archivo queda intacto (decisión de la primera versión).
   return dropped;
 }
 

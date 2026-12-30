@@ -45,5 +45,5 @@ export function overCapLayers(doc: JavDocument): { instance: string; key: string
 /** Problema para un lote o una validación: el primer texto resuelto por encima del tope. */
 export function effectiveTextRunsProblem(doc: JavDocument): string | null {
   const [first] = overCapLayers(doc);
-  return first ? `${first.instance}/${first.key}: textRuns: máximo ${TEXT_RUN_LIMITS.max} tramos en el texto resuelto de la instancia` : null;
+  return first ? `${first.instance}/${first.key}: textRuns: máximo ${TEXT_RUN_LIMITS.max} tramos en el texto resuelto de la instancia (el formato del componente remapeado a su texto los supera); quita formato en el componente o cambia el texto de la instancia` : null;
 }

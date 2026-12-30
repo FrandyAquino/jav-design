@@ -190,49 +190,41 @@ test("el tope de 256 tramos vale para el texto resuelto: texto, propiedad y over
   assert.throws(() => applyOps(ok, [{ op: "update", id: "i/c-t", props: { text: `${text}?` } }]), /máximo 256 tramos en el texto resuelto/);
   // Todo o nada: el documento de entrada no cambia.
   assert.equal(ok.pages[0]!.children[2]!.propValues, undefined);
-  // Guardado por otra vía: la validación lo rechaza y la reparación devuelve la instancia al texto del componente.
+  // Guardado por otra vía: la validación lo rechaza con un error preciso y la reparación no lo toca.
   const stored = structuredClone(ok);
   stored.pages[0]!.children[2]!.propValues = { label: `${text}!` };
-  assert.throws(() => validateDocument(structuredClone(stored)), /texto resuelto/);
+  assert.throws(() => validateDocument(structuredClone(stored)), /i\/c-t: textRuns: máximo 256 tramos en el texto resuelto/);
+  const before = JSON.stringify(stored);
   const repaired = structuredClone(stored);
-  // La reparación conserva el texto y la propiedad: solo quita el formato de esa capa, y lo dice.
-  assert.deepEqual(repairDocument(repaired), ["i/c-t.textRuns"]);
-  const fixed = validateDocument(repaired);
-  const inst = fixed.pages[0]!.children[2]!;
-  assert.deepEqual(inst.propValues, { label: `${text}!` });
-  assert.deepEqual(inst.overrides, { "c-t": { text: `${text}!`, textRuns: [] } });
-  assert.equal(expandInstance(fixed, inst)?.children?.[0]?.text, `${text}!`);
+  assert.deepEqual(repairDocument(repaired), []);
+  assert.equal(JSON.stringify(repaired), before);
+  assert.throws(() => validateDocument(repaired), /texto resuelto/);
 });
 
-test("reparar el tope: el origen puede ser el valor por defecto de la propiedad o una instancia anidada", () => {
+test("desbordamiento resuelto anidado o por defecto: se rechaza sin reparar ni tocar lo válido ni lo ajeno", () => {
   const text = "ab".repeat(256);
   const runs: TextRun[] = Array.from({ length: 256 }, (_, i) => (i === 255 ? { start: 510, end: 512, bold: true, href: "https://a.b" } : { start: i * 2, end: i * 2 + 1, bold: true }));
   const d = blankDocument("Origen") as JavDocument;
   d.pages[0]!.children = [
-    // El defecto de la propiedad difiere del texto de la capa: cualquier instancia sin valor resuelve 257.
-    { id: "c", type: "frame", reusable: true, componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: `${text}!` }], children: [{ id: "c-t", type: "text", text, textRuns: runs, bind: { text: "label" } }] },
-    { id: "plain", type: "instance", ref: "c" },
-    // Un componente que anida una instancia de «c» y una instancia de ese componente.
+    // El defecto de la propiedad difiere del texto de la capa: una instancia sin valor resuelve 257.
+    { id: "c", type: "frame", reusable: true, componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: `${text}!` }, { id: "note", name: "Nota", type: "text", default: "x" }], children: [{ id: "c-t", type: "text", text, textRuns: runs, bind: { text: "label" } }, { id: "other-t", type: "text", text: "otro" }] },
+    // Un componente compartido que anida una instancia de «c»; la instancia exterior fija un texto válido con formato.
     { id: "outer", type: "frame", reusable: true, children: [{ id: "nested", type: "instance", ref: "c" }] },
-    { id: "o", type: "instance", ref: "outer" },
+    { id: "o", type: "instance", ref: "outer", overrides: { "nested/c-t": { text: "valido", textRuns: [{ start: 0, end: 6, italic: true }] } } },
+    { id: "keep", type: "instance", ref: "c", propValues: { note: "KEEP THIS", label: "corto" }, overrides: { "other-t": { text: "KEEP OVERRIDE" } } },
   ];
-  // Contenido independiente de la instancia que no debe perderse al reparar.
-  (d.pages[0]!.children[0]!.componentProps as unknown[]).push({ id: "note", name: "Nota", type: "text", default: "x" });
-  d.pages[0]!.children[0]!.children!.push({ id: "other-t", type: "text", text: "otro" });
-  d.pages[0]!.children[1]!.propValues = { note: "KEEP THIS" };
-  d.pages[0]!.children[1]!.overrides = { "other-t": { text: "KEEP OVERRIDE" } };
-  assert.throws(() => validateDocument(structuredClone(d)), /texto resuelto/);
+  assert.throws(() => validateDocument(structuredClone(d)), /nested\/c-t: textRuns: máximo 256 tramos en el texto resuelto/);
+  const before = JSON.stringify(d);
   const repaired = structuredClone(d);
-  const notes = repairDocument(repaired);
-  assert.deepEqual(repaired.pages[0]!.children[1]!.propValues, { note: "KEEP THIS" });
-  assert.equal(repaired.pages[0]!.children[1]!.overrides?.["other-t"]?.text, "KEEP OVERRIDE");
-  assert.ok(notes.includes("plain/c-t.textRuns") && notes.includes("nested/c-t.textRuns"), notes.join(", "));
-  const fixed = validateDocument(repaired);
-  // Texto visible intacto en la instancia directa y en la anidada a través de «o».
-  const plain = fixed.pages[0]!.children[1]!;
-  assert.equal(expandInstance(fixed, plain)?.children?.[0]?.text, `${text}!`);
-  const o = expandInstance(fixed, fixed.pages[0]!.children[3]!)!;
-  let nestedText = "";
-  walk([o], (n) => { if (n.type === "text" && n.id.endsWith("/c-t")) nestedText = n.text ?? ""; });
-  assert.equal(nestedText, `${text}!`);
+  assert.deepEqual(repairDocument(repaired), []);
+  // Nada cambia: ni el componente compartido, ni la instancia exterior con formato válido, ni el contenido ajeno.
+  assert.equal(JSON.stringify(repaired), before);
+  assert.throws(() => validateDocument(repaired), /texto resuelto/);
+  // Y una operación que lo provocaría se rechaza entera sobre un documento válido.
+  const valid = structuredClone(d);
+  (valid.pages[0]!.children[0]!.componentProps![0] as { default: string }).default = text;
+  const ok = validateDocument(valid);
+  assert.throws(() => applyOps(ok, [{ op: "update", id: "c", props: { componentProps: [{ id: "label", name: "Etiqueta", type: "text", default: `${text}!` }, { id: "note", name: "Nota", type: "text", default: "x" }] } }]), /texto resuelto/);
+  assert.equal((ok.pages[0]!.children[0]!.componentProps![0] as { default: string }).default, text);
+  assert.deepEqual(ok.pages[0]!.children[3]!.propValues, { note: "KEEP THIS", label: "corto" });
 });
