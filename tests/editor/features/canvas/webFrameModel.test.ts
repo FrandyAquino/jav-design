@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BAR_SPACE, canShowLive, enterWebFrameCamera, isTransformed, visualBox, frameOnScreen, HIDDEN, liveViewRect } from "../../../../src/editor/features/canvas/webFrameModel.ts";
+import { BAR_SPACE, canShowLive, enterWebFrameCamera, fitWebFrameCamera, isTransformed, visualBox, frameOnScreen, HIDDEN, liveViewRect } from "../../../../src/editor/features/canvas/webFrameModel.ts";
 
 const viewport = { x: 240, y: 48, w: 1000, h: 800 };
 
@@ -67,4 +67,40 @@ test("enterWebFrameCamera respeta el lado mínimo en px, los límites de zoom y 
   const cam = enterWebFrameCamera(frame, { x: 800, y: 100, zoom: 0.25 }, size, { barMin: 500 });
   assert.equal(cam.zoom, 0.25);
   assert.ok(cam.x + 500 <= 1000 - 16 + 1e-9);
+});
+
+test("fitWebFrameCamera: el frame y su barra llenan el hueco libre del lienzo y quedan centrados (sube y baja el zoom)", () => {
+  const size = { w: 1200, h: 800 };
+  const opts = { left: 64, inset: 16, bottom: 56, top: 0 };
+  const minX = 64 + 16, maxX = 1200 - 16, minY = BAR_SPACE + 16, maxY = 800 - 56;
+  for (const frame of [
+    { x: 4633, y: 148, w: 1992, h: 1432 }, // grande y lejos: baja la escala
+    { x: -50, y: 20, w: 390, h: 844 }, // móvil: manda el alto
+    { x: 10, y: 10, w: 200, h: 100 }, // pequeño: sube la escala
+  ]) {
+    const cam = fitWebFrameCamera(frame, size, opts);
+    const sx = cam.x + frame.x * cam.zoom, sy = cam.y + frame.y * cam.zoom, sw = frame.w * cam.zoom, sh = frame.h * cam.zoom;
+    assert.ok(sx >= minX - 1e-6 && sx + sw <= maxX + 1e-6, `cabe en ancho ${JSON.stringify(frame)}`);
+    assert.ok(sy >= minY - 1e-6 && sy + sh <= maxY + 1e-6, `cabe en alto (con la barra encima) ${JSON.stringify(frame)}`);
+    assert.ok(Math.abs(sw - (maxX - minX)) < 1e-6 || Math.abs(sh - (maxY - minY)) < 1e-6, "llena un lado");
+    assert.ok(Math.abs(sx - minX - (maxX - sx - sw)) < 1e-6 && Math.abs(sy - minY - (maxY - sy - sh)) < 1e-6, "centrado");
+  }
+  // No depende de la cámara previa ni del zoom actual: dos llamadas dan lo mismo.
+  assert.deepEqual(fitWebFrameCamera({ x: 1, y: 2, w: 300, h: 200 }, size, opts), fitWebFrameCamera({ x: 1, y: 2, w: 300, h: 200 }, size, opts));
+});
+
+test("fitWebFrameCamera: respeta los límites de zoom del lienzo, las reglas y medidas degeneradas", () => {
+  const size = { w: 1200, h: 800 };
+  const tiny = fitWebFrameCamera({ x: 0, y: 0, w: 2, h: 2 }, size, { maxZoom: 8 });
+  assert.equal(tiny.zoom, 8, "no pasa del zoom máximo");
+  const huge = fitWebFrameCamera({ x: 0, y: 0, w: 1e7, h: 1e7 }, size, { minZoom: 0.05 });
+  assert.equal(huge.zoom, 0.05, "no baja del zoom mínimo");
+  // Al zoom mínimo no cabe: queda centrado igualmente.
+  const cx = huge.x + 0.5e7 * huge.zoom;
+  assert.ok(Math.abs(cx - (64 + 16 + (1200 - 16 - 64 - 16) / 2)) < 1e-6);
+  const ruled = fitWebFrameCamera({ x: 0, y: 0, w: 1440, h: 900 }, size, { top: 20 });
+  const plain = fitWebFrameCamera({ x: 0, y: 0, w: 1440, h: 900 }, size, { top: 0 });
+  assert.ok(ruled.y + 0 >= plain.y, "las reglas empujan el frame hacia abajo");
+  const zero = fitWebFrameCamera({ x: 0, y: 0, w: 0, h: 0 }, { w: 0, h: 0 });
+  assert.ok(Number.isFinite(zero.x) && Number.isFinite(zero.y) && Number.isFinite(zero.zoom), "sin NaN con medidas nulas");
 });

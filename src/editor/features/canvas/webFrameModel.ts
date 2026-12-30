@@ -75,6 +75,29 @@ export function enterWebFrameCamera(
   return { x, y, zoom };
 }
 
+/**
+ * «Ajustar a la vista»: el frame tan grande como quepa (sube o baja la escala) y centrado en el hueco libre del lienzo,
+ * con su barra encima y fuera de las herramientas (`left`) y del zoom (`bottom`). Mismos márgenes que
+ * `enterWebFrameCamera`, siempre dentro de `minZoom`–`maxZoom`. Si ni al zoom mínimo cabe, queda centrado.
+ */
+export function fitWebFrameCamera(
+  frame: Box,
+  size: { w: number; h: number },
+  opts: { inset?: number; left?: number; bottom?: number; top?: number; minZoom?: number; maxZoom?: number } = {},
+): Cam {
+  const { inset = 16, left = 64, bottom = 56, top = 0, minZoom = 0.05, maxZoom = 8 } = opts;
+  const minX = left + inset, maxX = size.w - inset;
+  const minY = top + BAR_SPACE + inset, maxY = size.h - bottom;
+  const availW = Math.max(1, maxX - minX), availH = Math.max(1, maxY - minY);
+  const w = Math.max(1e-6, frame.w), h = Math.max(1e-6, frame.h);
+  const zoom = Math.min(maxZoom, Math.max(minZoom, Math.min(availW / w, availH / h)));
+  return {
+    x: minX + (availW - w * zoom) / 2 - frame.x * zoom,
+    y: minY + (availH - h * zoom) / 2 - frame.y * zoom,
+    zoom,
+  };
+}
+
 /** ¿Hay algún zoom permitido con el que el frame mida el lado mínimo de la vista nativa? */
 export function canShowLive(frame: Box, maxZoom = 8): boolean {
   return Math.min(frame.w, frame.h) * maxZoom >= LIVE_MIN_SIDE;

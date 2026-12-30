@@ -563,11 +563,12 @@ const STATES: Record<string, ShotState> = {
       await p.wait(300);
       expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('[aria-label="Minimapa"]')`)), "el minimapa está oculto por defecto");
       // La barra mide lo que el frame a cualquier ancho (también móvil o alejado): ningún control visible se sale; lo
-      // que no cabe pasa a «Más». Con la web viva hay dos botones más (Historial, siempre visible, y Captura): se simulan con copias.
+      // que no cabe pasa a «Más». Con la web viva hay dos botones más (Historial, siempre visible, y Captura) y con el frame
+      // redimensionado, «Tamaño real»: se simulan con copias.
       const overflow = await p.eval<string[]>(`(() => {
         const bar = document.querySelector('[data-web-frame-bar]'), width = bar.style.width;
         const wide = bar.querySelectorAll('[data-bar-wide]'), host = wide[wide.length - 1], sample = host.querySelector('button');
-        const copies = [host.appendChild(sample.cloneNode(true)), bar.insertBefore(sample.cloneNode(true), bar.querySelectorAll(':scope > [data-bar-wide]')[1])];
+        const copies = [host.appendChild(sample.cloneNode(true)), host.appendChild(sample.cloneNode(true)), bar.insertBefore(sample.cloneNode(true), bar.querySelectorAll(':scope > [data-bar-wide]')[1])];
         const bad = [];
         for (let w = 112; w <= 900; w += 4) {
           bar.style.width = w + "px";
@@ -582,6 +583,51 @@ const STATES: Record<string, ShotState> = {
         return bad;
       })()`);
       expect("web-frame-bar", overflow.length === 0, `los botones se salen de la barra (${overflow.slice(0, 4).join(", ")})`);
+      // «Tamaño real»: solo aparece con el frame redimensionado y le devuelve el tamaño de su dispositivo (un ⌘Z).
+      const realBtn = `[data-web-frame-bar] button[aria-label^="Tamaño real"]`;
+      const webId = await p.eval<string>(`document.querySelector('[data-jav-web-face]').closest('[data-jav-id]').getAttribute('data-jav-id')`);
+      const sizeOf = async () => (await rpc<{ nodes: { width?: number; height?: number }[] }>("getNodes", { ids: [webId], depth: 0 })).nodes[0];
+      expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)), "«Tamaño real» no aparece con el tamaño del dispositivo");
+      await rpc("batch", { ops: [{ op: "update", id: webId, props: { width: 1992, height: 1432 } }] });
+      for (let i = 0; i < 30 && !(await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)); i++) await p.wait(100);
+      expect("web-frame-bar", await p.eval<boolean>(`!!document.querySelector('${realBtn}')`), "falta «Tamaño real» con el frame redimensionado");
+      await shotAs(p, "web-frame-bar-resized");
+      await p.click(realBtn);
+      for (let i = 0; i < 30 && (await sizeOf())?.width !== 1440; i++) await p.wait(100);
+      const real = await sizeOf();
+      expect("web-frame-bar", real?.width === 1440 && real?.height === 900, `«Tamaño real» vuelve a 1440 × 900 (${JSON.stringify(real)})`);
+      for (let i = 0; i < 30 && (await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)); i++) await p.wait(100);
+      expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('${realBtn}')`)), "«Tamaño real» desaparece tras volver al tamaño real");
+      await p.keyMod("z", "KeyZ", 90, 4);
+      for (let i = 0; i < 30 && (await sizeOf())?.width !== 1992; i++) await p.wait(100);
+      expect("web-frame-bar", (await sizeOf())?.width === 1992, "⌘Z deshace «Tamaño real» en un paso");
+      await p.click(realBtn);
+      for (let i = 0; i < 30 && (await sizeOf())?.width !== 1440; i++) await p.wait(100);
+      // «Ajustar a la vista»: desde lejos y desde muy cerca, el frame y su barra quedan enteros dentro del lienzo y lo
+      // llenan por un lado (sube y baja el zoom).
+      const fitInfo = () => p.eval<{ vp: DOMRect; face: DOMRect; bar: DOMRect }>(`(() => { const j = (e) => JSON.parse(JSON.stringify(e.getBoundingClientRect())); return { vp: j(document.querySelector('[data-jav-viewport]')), face: j(document.querySelector('[data-jav-web-face]')), bar: j(document.querySelector('[data-web-frame-bar]')) }; })()`);
+      for (const label of ["alejado", "cerca"] as const) {
+        // Mueve la cámara con la rueda (⌘ = zoom) para partir de un encuadre distinto.
+        const vp = (await fitInfo()).vp;
+        for (let i = 0; i < 12; i++) await p.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: vp.x + 40, y: vp.y + vp.height - 80, deltaX: 0, deltaY: label === "alejado" ? 300 : -300, modifiers: 4 });
+        await p.wait(300);
+        const start = (await fitInfo()).face.width;
+        const fitBtn = `[data-web-frame-bar] button[aria-label="Ajustar a la vista"]`;
+        const visible = await p.eval<boolean>(`!!document.querySelector('${fitBtn}')?.getClientRects().length`);
+        if (visible) await p.click(fitBtn);
+        else {
+          await p.click('[data-web-frame-bar] button[aria-label="Más acciones del navegador"]');
+          await p.wait(200);
+          await p.eval(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].find((b) => b.textContent?.includes('Ajustar a la vista'))?.click()`);
+        }
+        await p.wait(400);
+        const f = await fitInfo();
+        const inside = f.face.left >= f.vp.left - 1 && f.face.right <= f.vp.right + 1 && f.bar.top >= f.vp.top - 1 && f.face.bottom <= f.vp.bottom + 1;
+        const fills = f.face.width >= (f.vp.width - 64 - 32) - 2 || f.face.height >= (f.vp.height - 48 - 16 - 56) - 2;
+        expect("web-frame-bar", label === "alejado" ? f.face.width > start * 1.5 : f.face.width < start / 1.5, `«Ajustar a la vista» (${label}) cambia la escala: ${start} → ${f.face.width}`);
+        expect("web-frame-bar", inside && fills, `«Ajustar a la vista» (${label}) encuadra frame y barra llenando el lienzo: ${JSON.stringify({ vp: [f.vp.left, f.vp.top, f.vp.width, f.vp.height], face: [f.face.left, f.face.top, f.face.width, f.face.height], bar: f.bar.top })}`);
+      }
+      await shotAs(p, "web-frame-bar-fit");
       // Dispositivo móvil: la barra se estrecha con el frame y la captura final la enseña así.
       await p.eval(`document.querySelector('[data-web-frame-bar] button[role="radio"][aria-label^="Móvil"]')?.click()`);
       await p.wait(500);

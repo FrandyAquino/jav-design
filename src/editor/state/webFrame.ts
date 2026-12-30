@@ -216,6 +216,23 @@ export function setWebFrameDevice(id: string, device: WebDevice): void {
   sendOps([{ op: "update", id, props: { web: { ...web, device }, ...webFrameSize(device) } } as never], "Dispositivo del frame web");
 }
 
+/** ¿El frame tiene otro tamaño que el de su dispositivo? (la persona lo redimensionó y la captura se ve estirada) */
+export function webFrameResized(node: Pick<JavNode, "type" | "width" | "height"> & { web?: unknown } | undefined | null): boolean {
+  const web = webFrameOf(node);
+  if (!web || !node) return false;
+  const size = webFrameSize(web.device);
+  return node.width !== size.width || node.height !== size.height;
+}
+
+/** Tamaño real: devuelve el frame al ancho y alto de su dispositivo (un solo lote, un ⌘Z). */
+export function resetWebFrameSize(id: string): void {
+  const s = useEditor.getState();
+  const node = s.doc ? locate(s.doc, id)?.node : undefined;
+  const web = webFrameOf(node);
+  if (!web || !webFrameResized(node)) return;
+  sendOps([{ op: "update", id, props: webFrameSize(web.device) } as never], "Tamaño real del frame web");
+}
+
 export function startWebLive(id: string): boolean {
   const s = useEditor.getState();
   const node = s.doc ? pageRoots(s.doc, s.pageId).find((n) => n.id === id) : undefined;
