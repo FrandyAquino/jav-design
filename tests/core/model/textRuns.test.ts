@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import { parseNodeInput, repairDocument, validateDocument } from "../../../src/core/model/schema.ts";
 import { applyOps } from "../../../src/core/operations/ops.ts";
+import { CLIPBOARD_MARK, pasteOps } from "../../../src/core/operations/edit.ts";
 import { expandInstance } from "../../../src/core/render/resolve.ts";
 import { linkAt, rangeHas, remapRuns, setLink, textRunsKey, textRunsProblem, textSegments, toggleMark, type TextRun } from "../../../src/core/model/textRuns.ts";
 import type { JavDocument } from "../../../src/core/model/types.ts";
@@ -119,10 +120,16 @@ test("overrides y props de texto: una sola regla de remapeo; runs en override ex
   assert.deepEqual(edited.pages[0]!.children[2]!.overrides?.["card-title"]?.textRuns, [{ start: 0, end: 7, bold: true }]);
 });
 
-test("duplicar copia texto y tramos", () => {
+test("duplicar y pegar del portapapeles copian texto, tramos y overrides con formato", () => {
   const r = applyOps(doc(), [{ op: "duplicate", id: "t", as: "copia" }]);
   const copy = r.doc.pages[0]!.children[1]!;
   assert.deepEqual(copy.textRuns, [{ start: 5, end: 10, bold: true }]);
+  const withOwn = applyOps(doc(), [{ op: "update", id: "inst/card-title", props: { text: "Oferta", textRuns: [{ start: 0, end: 6, bold: true }] } }]).doc;
+  const nodes = [structuredClone(withOwn.pages[0]!.children[0]!), structuredClone(withOwn.pages[0]!.children[2]!)];
+  const out = applyOps(withOwn, pasteOps(withOwn, { kind: CLIPBOARD_MARK, nodes, bounds: {} } as never, null)).doc;
+  const [text, inst] = out.pages[0]!.children.slice(-2);
+  assert.deepEqual(text!.textRuns, [{ start: 5, end: 10, bold: true }]);
+  assert.deepEqual(expandInstance(out, inst!)?.children?.[0]?.textRuns, [{ start: 0, end: 6, bold: true }]);
 });
 
 test("un documento plano abre y se repara sin cambios; tramos incoherentes guardados se descartan al reparar", () => {

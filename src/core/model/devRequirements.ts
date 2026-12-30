@@ -9,7 +9,8 @@ import type { JavNode } from "./types.ts";
  * copiar, duplicar y pegar (las capas enlazadas se remapean). La aceptación NO vive aquí: es estado humano privado
  * del servidor (`server/handoff/requirementStore.ts`), ligado a documento, frame, revisión y `requirementsKey`.
  *
- * Una versión anterior de la app descarta el campo al validar (`repairDocument` quita claves desconocidas).
+ * Una versión de la app anterior a U11 rechaza abrir un documento con requisitos: el esquema de nodo es estricto y
+ * su `repairDocument` no quita claves desconocidas.
  */
 export const REQUIREMENT_LIMITS = Object.freeze({ max: 5, text: 240 });
 export const REQUIREMENT_ID = /^r[a-z0-9]{1,15}$/;
