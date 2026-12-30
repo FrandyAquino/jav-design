@@ -562,20 +562,34 @@ const STATES: Record<string, ShotState> = {
       await p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: sx + 120, y: sy + 80, button: "left", clickCount: 1 });
       await p.wait(300);
       expect("web-frame-bar", !(await p.eval<boolean>(`!!document.querySelector('[aria-label="Minimapa"]')`)), "el minimapa está oculto por defecto");
-      // Con la web viva hay dos botones más (Historial y Captura), que sin escritorio no salen: se simulan con copias.
+      // La barra mide lo que el frame a cualquier ancho (también móvil o alejado): ningún control visible se sale; lo
+      // que no cabe pasa a «Más». Con la web viva hay dos botones más (Historial y Captura): se simulan con copias.
       const overflow = await p.eval<string[]>(`(() => {
-        const bar = document.querySelector('[data-web-frame-bar]'), last = bar.querySelector(':scope > button:last-of-type'), width = bar.style.width;
-        const copies = [0, 1].map(() => bar.insertBefore(last.cloneNode(true), last));
+        const bar = document.querySelector('[data-web-frame-bar]'), width = bar.style.width;
+        const wide = bar.querySelectorAll('[data-bar-wide]'), host = wide[wide.length - 1], sample = host.querySelector('button');
+        const copies = [0, 1].map(() => host.appendChild(sample.cloneNode(true)));
         const bad = [];
-        for (let w = 460; w <= 900; w += 4) {
+        for (let w = 96; w <= 900; w += 4) {
           bar.style.width = w + "px";
-          const over = Math.ceil(last.getBoundingClientRect().right - (bar.getBoundingClientRect().right - 8));
+          const right = bar.getBoundingClientRect().right - 4;
+          const over = Math.max(0, ...[...bar.querySelectorAll('button, label')].filter((el) => el.getClientRects().length).map((el) => Math.ceil(el.getBoundingClientRect().right - right)));
           if (over > 0) bad.push(w + " px: +" + over);
         }
+        bar.style.width = "390px";
+        const more = !!bar.querySelector('button[aria-label="Más acciones del navegador"]')?.getClientRects().length;
+        if (!more) bad.push("390 px: sin «Más»");
         copies.forEach((c) => c.remove()); bar.style.width = width;
         return bad;
       })()`);
       expect("web-frame-bar", overflow.length === 0, `los botones se salen de la barra (${overflow.slice(0, 4).join(", ")})`);
+      // Dispositivo móvil: la barra se estrecha con el frame y la captura final la enseña así.
+      await p.eval(`document.querySelector('[data-web-frame-bar] button[role="radio"][aria-label^="Móvil"]')?.click()`);
+      await p.wait(500);
+      const mobile = await p.eval<{ bar: number; face: number }>(`(() => ({ bar: document.querySelector('[data-web-frame-bar]').getBoundingClientRect().width, face: document.querySelector('[data-jav-web-face]').getBoundingClientRect().width }))()`);
+      expect("web-frame-bar", Math.abs(mobile.bar - Math.max(mobile.face, 96)) < 2, `en móvil la barra mide lo que el frame: ${JSON.stringify(mobile)}`);
+      await p.click('[data-web-frame-bar] button[aria-label="Más acciones del navegador"]');
+      await p.wait(300);
+      expect("web-frame-bar", await p.eval<boolean>(`[...document.querySelectorAll('[role="menu"] [role="menuitem"]')].some((b) => b.textContent?.includes('Convertir en capas'))`), "«Más» no muestra las acciones que no caben");
     },
   },
   design: {
