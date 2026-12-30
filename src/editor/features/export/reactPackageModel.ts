@@ -1,4 +1,4 @@
-import type { ReactPackagePreflight } from "../../../core/export/reactPackage.ts";
+import type { MissingCategory, ReactPackageAssets, ReactPackagePreflight } from "../../../core/export/reactPackage.ts";
 import type { ReactPackageTarget } from "../../state/reactPackageUi.ts";
 
 /** URL de la revisión previa del paquete (solo lectura, sin contenidos). */
@@ -27,6 +27,15 @@ export function parsePreflight(raw: unknown): ReactPackagePreflight | null {
   const body = raw as { ok?: unknown; preflight?: Partial<ReactPackagePreflight> } | null;
   const p = body?.ok === true ? body.preflight : null;
   if (!p || typeof p.docId !== "string" || typeof p.revision !== "string" || typeof p.fileName !== "string" || typeof p.bytes !== "number") return null;
-  if (!Array.isArray(p.files) || !Array.isArray(p.limits) || !Array.isArray(p.warnings) || !p.fonts || !p.assets || !p.dependencies || !p.root) return null;
+  if (!Array.isArray(p.files) || !Array.isArray(p.limits) || !Array.isArray(p.warnings) || !p.fonts || !p.dependencies || !p.root) return null;
+  if (!p.assets || !Array.isArray(p.assets.included) || !Array.isArray(p.assets.missing) || typeof p.assets.missingTruncated !== "boolean") return null;
   return p as ReactPackagePreflight;
+}
+
+const MISSING_SHORT: Record<MissingCategory, string> = { remote: "remota", attachment: "adjunto", local: "ruta local", other: "otra dirección", variable: "variable" };
+
+/** Resumen de lo no incluido: categoría y capa, nunca la dirección. */
+export function missingSummary(missing: ReactPackageAssets["missing"], truncated: boolean): string {
+  const head = missing.length === 1 ? "1 imagen no incluida" : `${missing.length}${truncated ? "+" : ""} imágenes o referencias no incluidas`;
+  return `${head}, ${missing.length === 1 ? "sustituida" : "sustituidas"} por un marcador transparente: ${missing.map((m) => `${m.layer} (${MISSING_SHORT[m.category]})`).join(", ")}${truncated ? "…" : ""}`;
 }

@@ -21,6 +21,13 @@ export const REACT_PACKAGE_VERSION = 1;
 export const REACT_PACKAGE_MAX_FILES = 200;
 export const REACT_PACKAGE_MAX_ASSETS = 150;
 export const REACT_PACKAGE_MAX_BYTES = 24 * 1024 * 1024;
+/** Referencias no incluidas que se listan como máximo (con aviso de corte). */
+export const REACT_PACKAGE_MAX_MISSING = 50;
+/** Nodos recorridos como máximo al inventariar las referencias alcanzables. */
+const INVENTORY_MAX_NODES = 20_000;
+/** PNG transparente de 1×1: sustituye cada imagen que no se incluye (nunca `src` vacío, que pediría la página). */
+const PLACEHOLDER_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const PLACEHOLDER_FILE = "public/assets/jav-sin-recurso.png";
 
 /** Versiones verificadas con `scripts/check-react-export.ts` (compilación real sin red con el node_modules del repo). */
 export const REACT_PACKAGE_DEPENDENCIES = {
@@ -54,6 +61,20 @@ export interface ReactPackageFonts {
   missing: string[];
 }
 
+/**
+ * Categoría de un recurso que el paquete no incluye. Solo la categoría y el id de la capa (o `$variable`): nunca la
+ * URL, el host ni la ruta, que pueden llevar credenciales o datos privados.
+ */
+export type MissingCategory = "remote" | "attachment" | "local" | "other" | "variable";
+export interface ReactPackageAssets {
+  /** Imágenes `data:` alcanzables, copiadas como archivos. */
+  included: string[];
+  /** Marcador transparente que sustituye a las que no se incluyen, o `null` si no hace falta. */
+  placeholder: string | null;
+  missing: { category: MissingCategory; layer: string }[];
+  missingTruncated: boolean;
+}
+
 export interface ReactPackageManifest {
   format: typeof REACT_PACKAGE_FORMAT;
   version: typeof REACT_PACKAGE_VERSION;
@@ -66,7 +87,7 @@ export interface ReactPackageManifest {
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
   fonts: ReactPackageFonts;
-  assets: { included: string[]; missing: string[] };
+  assets: ReactPackageAssets;
   /** Funciones usadas que el paquete no conserva completas (catálogo U7, salida `react-package`). */
   limits: { feature: string; label: string; support: string; note: string }[];
   limitsTruncated: boolean;
@@ -95,7 +116,7 @@ export interface ReactPackagePreflight {
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
   fonts: ReactPackageFonts;
-  assets: { included: string[]; missing: string[] };
+  assets: ReactPackageAssets;
   limits: ReactPackageManifest["limits"];
   limitsTruncated: boolean;
   warnings: string[];
@@ -104,8 +125,19 @@ export interface ReactPackagePreflight {
 export class ReactPackageError extends Error {}
 
 const slug = (name: string) => name.normalize("NFKD").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase().slice(0, 48);
-const text = new TextEncoder();
-const sizeOf = (data: string | Uint8Array) => (typeof data === "string" ? text.encode(data).length : data.length);
+/** Bytes UTF-8 de `s` contados sin codificar el texto entero. */
+export function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+const sizeOf = (data: string | Uint8Array) => (typeof data === "string" ? utf8Length(data) : data.length);
 /** Ruta interna permitida: segmentos `[a-zA-Z0-9._-]`, sin `..`, sin absolutas ni barras invertidas. */
 const SAFE_PATH = /^(?!.*(?:^|\/)\.\.?(?:\/|$))[a-zA-Z0-9_-][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*$/;
 export const isSafePackagePath = (path: string) => path.length <= 160 && SAFE_PATH.test(path);
@@ -125,25 +157,86 @@ function withoutCodeConnect(doc: JavDocument): { doc: JavDocument; connected: nu
   return { doc: { ...doc, pages: doc.pages.map((p) => ({ ...p, children: strip(p.children, 0) ?? [] })) }, connected };
 }
 
-function decodeBase64(dataUrl: string): Uint8Array {
-  const b64 = dataUrl.slice(dataUrl.indexOf(",") + 1);
+function decodeBase64(b64: string): Uint8Array {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
 
-/** Referencias a recursos que el paquete NO puede incluir: remotas, adjuntos sin resolver o rutas locales. */
-function missingAssets(code: string): string[] {
-  const found = new Set<string>();
-  for (const m of code.matchAll(/(?:src=\{?["'`]|url\(["']?)((?:https?:|attachment:|file:|blob:)[^"'`)\s]{0,300})/g)) {
-    const ref = m[1]!;
-    if (/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(ref)) continue;
-    // Sin query ni fragmento: pueden llevar firmas o tokens.
-    found.add(ref.replace(/[?#].*$/, ""));
-    if (found.size >= 20) break;
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+/** Bytes que dará un base64 válido (longitud múltiplo de 4, relleno solo al final), o `null` si no lo es. */
+function base64Bytes(b64: string): number | null {
+  if (b64.length % 4 !== 0 || !BASE64.test(b64)) return null;
+  const pad = b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0;
+  return (b64.length / 4) * 3 - pad;
+}
+
+const isLocalImage = (s: string) => /^data:image\/[a-z0-9.+-]+;base64,/i.test(s);
+function categoryOf(src: string): MissingCategory {
+  if (/^(?:https?:)?\/\//i.test(src)) return "remote";
+  if (/^attachment:/i.test(src)) return "attachment";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(src)) return /^file:/i.test(src) ? "local" : "other";
+  return "local";
+}
+/** Texto de variable que parece una dirección: con esquema (salvo imágenes `data:`) o `//`. */
+const looksLikeUrl = (s: string) => /^[a-z][a-z0-9+.-]*:/i.test(s) && !isLocalImage(s) || s.includes("//");
+
+/**
+ * Copia del documento sin destinos de enlace ni recursos que el paquete no puede incluir (KTD8 · U1): todo `src` que no
+ * sea una imagen `data:` pasa al marcador transparente y todo `href` se omite, en todas las páginas (el tema completo
+ * también sale del documento entero). Las variables de texto con aspecto de dirección se vacían. Devuelve, por id de
+ * capa, la categoría de lo sustituido; se informa después solo lo alcanzable desde la raíz.
+ */
+function withoutExternalRefs(doc: JavDocument): { doc: JavDocument; byLayer: Map<string, MissingCategory>; variables: string[] } {
+  const byLayer = new Map<string, MissingCategory>();
+  const copy = (value: unknown, layer: string, depth: number): unknown => {
+    if (depth > 256 || value === null || typeof value !== "object") return value;
+    if (Array.isArray(value)) return value.map((v) => copy(v, layer, depth + 1));
+    const obj = value as Record<string, unknown>;
+    const own = typeof obj.id === "string" && typeof obj.type === "string" ? obj.id : layer;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === "href") continue;
+      if (k === "src" && typeof v === "string" && !isLocalImage(v)) {
+        if (!byLayer.has(own)) byLayer.set(own, categoryOf(v));
+        out[k] = PLACEHOLDER_PNG;
+        continue;
+      }
+      out[k] = copy(v, own, depth + 1);
+    }
+    return out;
+  };
+  const variables: string[] = [];
+  const vars: JavDocument["variables"] = {};
+  for (const [name, v] of Object.entries(doc.variables)) {
+    if (v.type !== "string") { vars[name] = v; continue; }
+    let hit = false;
+    const clean = (x: unknown) => (typeof x === "string" && looksLikeUrl(x) ? ((hit = true), "") : x);
+    const values = v.values ? Object.fromEntries(Object.entries(v.values).map(([m, x]) => [m, clean(x)])) : undefined;
+    vars[name] = { ...v, value: clean(v.value) as typeof v.value, ...(values ? { values: values as typeof v.values } : {}) };
+    if (hit) variables.push(name);
   }
-  return [...found].sort();
+  const pages = doc.pages.map((p) => ({ ...p, children: copy(p.children, "", 0) as JavNode[] }));
+  return { doc: { ...doc, pages, variables: vars }, byLayer, variables: variables.sort() };
+}
+
+/** Capas alcanzables desde la raíz: su subárbol y, por cada instancia, el del componente (acotado). */
+function reachableLayers(doc: JavDocument, root: JavNode): { ids: Set<string>; truncated: boolean } {
+  const ids = new Set<string>(), seenRefs = new Set<string>();
+  let budget = INVENTORY_MAX_NODES, truncated = false;
+  const visit = (n: JavNode, depth: number) => {
+    if (budget-- <= 0 || depth > 64) { truncated = true; return; }
+    ids.add(n.id);
+    if (n.type === "instance" && typeof n.ref === "string" && !seenRefs.has(n.ref)) {
+      seenRefs.add(n.ref);
+      const comp = locate(doc, n.ref)?.node;
+      if (comp) visit(comp, depth + 1);
+    }
+    for (const c of n.children ?? []) visit(c, depth + 1);
+  };
+  visit(root, 0);
+  return { ids, truncated };
 }
 
 const TSCONFIG = {
@@ -165,6 +258,14 @@ const TSCONFIG = {
 
 const htmlEscape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const mdLine = (s: string) => s.replace(/[\r\n\u2028\u2029]+/g, " ").replace(/[`<>]/g, "");
+
+const MISSING_LABEL: Record<MissingCategory, string> = {
+  remote: "Imagen remota",
+  attachment: "Adjunto no incorporado",
+  local: "Ruta local",
+  other: "Otra dirección",
+  variable: "Variable de texto con una dirección (vaciada)",
+};
 
 function readme(m: ReactPackageManifest): string {
   const deps = (r: Record<string, string>) => Object.entries(r).map(([k, v]) => `- \`${k}\` ${v}`).join("\n");
@@ -193,6 +294,7 @@ npm run dev
 - El \`.tsx\` suelto es solo el componente; aquí van también el tema, las imágenes y un proyecto que compila.
 - Code Connect no se aplica: el paquete usa siempre el componente generado y no importa módulos de tu repositorio.
 - Las imágenes van como archivos en \`public/assets/\` en lugar de \`data:\` dentro del código.
+- Los enlaces web de las capas se omiten y las imágenes externas se sustituyen por un marcador: no se copia ninguna dirección.
 
 ## Dependencias
 
@@ -210,7 +312,7 @@ ${m.fonts.missing.length ? `- No incluidas, cárgalas en tu proyecto: ${m.fonts.
 
 ## Recursos que faltan
 
-${list(m.assets.missing, "Ninguno: todas las imágenes locales están en public/assets/.")}
+${m.assets.missing.length ? `Se sustituyen por \`${m.assets.placeholder ?? "un marcador transparente"}\`. Por seguridad no se guarda su dirección: vuelve a enlazarlas en tu proyecto.\n\n` : ""}${list(m.assets.missing.map((x) => `${MISSING_LABEL[x.category]}: ${x.layer}`), "Ninguno: todas las imágenes locales están en public/assets/.")}${m.assets.missingTruncated ? "\n- La lista se cortó: hay más referencias sin incluir." : ""}
 
 ## Lo que no se conserva
 
@@ -226,18 +328,33 @@ ${list(m.warnings, "Sin avisos.")}
  * Construye el paquete de `rootId` (un único frame raíz o capa) a partir de un documento congelado. Lanza
  * `ReactPackageError` con un mensaje en español si la raíz no existe o se pasan los topes.
  */
-export function buildReactPackage(frozen: JavDocument, rootId: string, identity: ReactPackageIdentity, icons?: IconResolver): ReactPackage {
+export interface ReactPackageOptions {
+  /** Solo pruebas: otro tope de bytes y un decodificador observable. */
+  maxBytes?: number;
+  decode?: (b64: string) => Uint8Array;
+}
+
+export function buildReactPackage(frozen: JavDocument, rootId: string, identity: ReactPackageIdentity, icons?: IconResolver, options: ReactPackageOptions = {}): ReactPackage {
+  const maxBytes = options.maxBytes ?? REACT_PACKAGE_MAX_BYTES;
+  const decode = options.decode ?? decodeBase64;
   const found = locate(frozen, rootId);
   if (!found || rootId.includes("/")) throw new ReactPackageError("La capa elegida ya no existe. Vuelve a seleccionarla.");
   const rootNode = found.node;
   const { doc: standalone, connected } = withoutCodeConnect(frozen);
+  const clean = withoutExternalRefs(standalone);
   const assets: { file: string; data: string }[] = [];
-  const external = externalizeImages(standalone, (file, data) => assets.push({ file, data }));
+  const external = externalizeImages(clean.doc, (file, data) => assets.push({ file, data }));
   const exp = exportReact(external.doc, rootId, undefined, icons);
   // Rutas públicas: `/assets/…` vale igual desde el JSX y desde el CSS del tema.
   const tsx = exp.tsx.replaceAll("./assets/", "/assets/");
   const css = exp.css.replaceAll("./assets/", "/assets/");
-  const usedAssets = assets.filter((a) => tsx.includes(`/assets/${a.file}`) || css.includes(`/assets/${a.file}`));
+  // El marcador se entrega con un nombre fijo, sin datos del documento.
+  const placeholderFile = assets.find((a) => a.data === PLACEHOLDER_PNG)?.file;
+  const usedAssets = assets
+    .filter((a) => tsx.includes(`/assets/${a.file}`) || css.includes(`/assets/${a.file}`))
+    .map((a) => (a.file === placeholderFile ? { ...a, path: PLACEHOLDER_FILE } : { ...a, path: `public/assets/${a.file}` }));
+  const fixedTsx = placeholderFile ? tsx.replaceAll(`/assets/${placeholderFile}`, `/${PLACEHOLDER_FILE.slice("public/".length)}`) : tsx;
+  const fixedCss = placeholderFile ? css.replaceAll(`/assets/${placeholderFile}`, `/${PLACEHOLDER_FILE.slice("public/".length)}`) : css;
   if (usedAssets.length > REACT_PACKAGE_MAX_ASSETS) throw new ReactPackageError(`El paquete usa ${usedAssets.length} imágenes; el máximo es ${REACT_PACKAGE_MAX_ASSETS}.`);
 
   const usage = fontUsage(frozen, [{ node: rootNode, modes: defaultModes(frozen) }]);
@@ -261,7 +378,21 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   const assessment: ExportAssessment = assessExport(frozen, "react-package", [rootNode]);
   const warnings = [...exp.warnings];
   if (connected) warnings.push("Code Connect: el paquete usa el componente generado; no importa módulos de tu repositorio.");
-  const missing = missingAssets(`${tsx}\n${css}`);
+  const reach = reachableLayers(frozen, rootNode);
+  const allMissing: ReactPackageAssets["missing"] = [
+    ...[...clean.byLayer].filter(([id]) => reach.ids.has(id)).map(([layer, category]) => ({ category, layer })),
+    ...clean.variables.map((name) => ({ category: "variable" as const, layer: `$${name}` })),
+  ];
+  const missing = allMissing.slice(0, REACT_PACKAGE_MAX_MISSING);
+  const placeholder = usedAssets.some((a) => a.path === PLACEHOLDER_FILE) ? PLACEHOLDER_FILE : null;
+
+  // Tope de bytes ANTES de decodificar: tamaño exacto del base64 validado.
+  const assetSizes = usedAssets.map((a) => {
+    const b64 = a.data.slice(a.data.indexOf(",") + 1);
+    const size = base64Bytes(b64);
+    if (size === null) throw new ReactPackageError("Una imagen del paquete no es un base64 válido.");
+    return { ...a, b64, size };
+  });
 
   const rootName = rootNode.name ?? rootNode.id;
   const base = slug(rootName) || slug(exp.name) || "componente";
@@ -270,15 +401,14 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
   const theme = `src/${exp.themeFile}`;
   const pkgName = `${base}-jav`.replace(/^[._-]+/, "");
   const files: ReactPackageFile[] = [
-    { path: entry, data: tsx },
-    { path: theme, data: css },
+    { path: entry, data: fixedTsx },
+    { path: theme, data: fixedCss },
     { path: "src/index.css", data: `@import "tailwindcss";\n@import "./${exp.themeFile}";\n\nbody {\n  margin: 0;\n}\n` },
     { path: "src/main.tsx", data: `import { StrictMode } from "react";\nimport { createRoot } from "react-dom/client";\nimport "./index.css";\nimport { ${exp.name} } from "./${exp.name}";\n\ncreateRoot(document.getElementById("root")!).render(\n  <StrictMode>\n    <${exp.name} />\n  </StrictMode>,\n);\n` },
     { path: "index.html", data: `<!doctype html>\n<html lang="es">\n  <head>\n    <meta charset="utf-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1" />\n    <title>${htmlEscape(rootName)}</title>\n${googleHref ? `    <link rel="stylesheet" href="${htmlEscape(googleHref)}" />\n` : ""}  </head>\n  <body>\n    <div id="root"></div>\n    <script type="module" src="/src/main.tsx"></script>\n  </body>\n</html>\n` },
     { path: "vite.config.ts", data: `import tailwindcss from "@tailwindcss/vite";\nimport react from "@vitejs/plugin-react";\nimport { defineConfig } from "vite";\n\nexport default defineConfig({ plugins: [react(), tailwindcss()] });\n` },
     { path: "tsconfig.json", data: `${JSON.stringify(TSCONFIG, null, 2)}\n` },
     { path: "package.json", data: `${JSON.stringify({ name: pkgName, private: true, version: "0.0.0", type: "module", scripts: { dev: "vite", build: "tsc -p tsconfig.json && vite build", preview: "vite preview" }, dependencies, devDependencies }, null, 2)}\n` },
-    ...usedAssets.map((a) => ({ path: `public/assets/${a.file}`, data: decodeBase64(a.data) })),
   ];
   const manifest: ReactPackageManifest = {
     format: REACT_PACKAGE_FORMAT,
@@ -292,23 +422,28 @@ export function buildReactPackage(frozen: JavDocument, rootId: string, identity:
     dependencies,
     devDependencies,
     fonts,
-    assets: { included: usedAssets.map((a) => `public/assets/${a.file}`), missing },
+    assets: { included: usedAssets.filter((a) => a.path !== PLACEHOLDER_FILE).map((a) => a.path), placeholder, missing, missingTruncated: allMissing.length > missing.length || reach.truncated },
     limits: assessment.limits.map(({ feature, label, support, note }) => ({ feature, label, support, note })),
     limitsTruncated: assessment.truncated,
     warnings,
   };
-  manifest.files = files.map((f) => ({ path: f.path, bytes: sizeOf(f.data) }));
-  files.push({ path: "README.md", data: readme(manifest) });
-  files.push({ path: "jav-package.json", data: `${JSON.stringify(manifest, null, 2)}\n` });
-
-  if (files.length > REACT_PACKAGE_MAX_FILES) throw new ReactPackageError(`El paquete tendría ${files.length} archivos; el máximo es ${REACT_PACKAGE_MAX_FILES}.`);
-  const seen = new Set<string>();
-  for (const f of files) {
-    if (!isSafePackagePath(f.path) || seen.has(f.path)) throw new ReactPackageError("El paquete tiene un nombre de archivo no permitido.");
-    seen.add(f.path);
-  }
-  const bytes = files.reduce((sum, f) => sum + sizeOf(f.data), 0);
-  if (bytes > REACT_PACKAGE_MAX_BYTES) throw new ReactPackageError("El paquete supera 24 MiB sin comprimir. Reduce sus imágenes o fuentes propias.");
+  const tooBig = () => new ReactPackageError("El paquete supera 24 MiB sin comprimir. Reduce sus imágenes o fuentes propias.");
+  let bytes = 0;
+  const charge = (n: number) => { bytes += n; if (bytes > maxBytes) throw tooBig(); };
+  for (const f of files) charge(sizeOf(f.data));
+  for (const a of assetSizes) charge(a.size);
+  manifest.files = [...files.map((f) => ({ path: f.path, bytes: sizeOf(f.data) })), ...assetSizes.map((a) => ({ path: a.path, bytes: a.size }))];
+  const readmeText = readme(manifest);
+  charge(utf8Length(readmeText));
+  const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+  charge(utf8Length(manifestText));
+  const total = files.length + assetSizes.length + 2;
+  if (total > REACT_PACKAGE_MAX_FILES) throw new ReactPackageError(`El paquete tendría ${total} archivos; el máximo es ${REACT_PACKAGE_MAX_FILES}.`);
+  const paths = [...files.map((f) => f.path), ...assetSizes.map((a) => a.path), "README.md", "jav-package.json"];
+  if (new Set(paths).size !== paths.length || !paths.every(isSafePackagePath)) throw new ReactPackageError("El paquete tiene un nombre de archivo no permitido.");
+  // Solo ahora, con el presupuesto ya consumido, se decodifican las imágenes.
+  for (const a of assetSizes) files.push({ path: a.path, data: decode(a.b64) });
+  files.push({ path: "README.md", data: readmeText }, { path: "jav-package.json", data: manifestText });
   return { folder, fileName: `${folder}.zip`, files, manifest, bytes };
 }
 

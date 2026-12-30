@@ -11,7 +11,7 @@ const FIXTURE: Record<string, unknown>[] = [
     id: "u1-screen", type: "frame", name: "Reserva confirmada", x: -900, y: 0, width: 360, height: 240, layout: "vertical", gap: 12, padding: 24, fill: "#ffffff",
     children: [
       { id: "u1-title", type: "text", name: "Título", text: "Reserva confirmada", fontSize: 20, fontFamily: "Roboto" },
-      { id: "u1-photo", type: "image", name: "Foto remota", src: "https://example.com/foto.png", width: 80, height: 40 },
+      { id: "u1-photo", type: "image", name: "Foto remota", src: "https://example.com/privado/foto.png?token=SECRETO-U1", width: 80, height: 40 },
       { id: "u1-cta", type: "frame", name: "Continuar", width: 120, height: 36, fill: "#4f46e5", prototype: [{ trigger: "click", action: "navigate", targetId: "u1-next" }],
         children: [{ id: "u1-cta-label", type: "text", text: "Continuar", fill: "#ffffff" }] },
     ],
@@ -87,7 +87,8 @@ export function statesReactPackage(ctx: S8Ctx): Record<string, S8State> {
         const name = `u1-package-${suffix}`;
         ctx.expect(name, text.includes("Enlaces del prototipo"), "avisa de la navegación del prototipo");
         ctx.expect(name, text.includes("Roboto") && text.includes("Inter"), "lista Roboto (Google) e Inter (no incluida)");
-        ctx.expect(name, text.includes("https://example.com/foto.png"), "lista el recurso remoto que falta");
+        ctx.expect(name, text.includes("u1-photo (remota)"), "lista la imagen remota que falta por capa y categoría");
+        ctx.expect(name, !/example\.com|SECRETO|privado/.test(text), "no muestra la dirección ni sus datos");
         ctx.expect(name, text.includes("jav-package.json") || text.includes("archivos"), "resume los archivos");
         const focus = await p.eval<string>(`document.activeElement?.textContent?.trim() ?? ""`);
         ctx.expect(name, focus === "Descargar ZIP", `el foco inicial está en «Descargar ZIP»: «${focus}»`);
@@ -144,6 +145,9 @@ export function statesReactPackage(ctx: S8Ctx): Record<string, S8State> {
       await p.key("Escape", "Escape", 27);
       const closed = await waitFor(p, `!${DIALOG}`, 3000);
       ctx.expect("u1-package-download", closed, "Escape cierra el diálogo");
+      // El menú que lo abrió ya no existe: el destino diseñado es el botón Exportar de la cabecera, exactamente.
+      const back = await waitFor(p, `document.activeElement === document.querySelector("[data-jav-export-trigger]")`, 2000);
+      ctx.expect("u1-package-download", back, `el foco vuelve al botón Exportar (activo: ${await p.eval<string>(`document.activeElement?.outerHTML.slice(0, 80) ?? ""`)})`);
     },
   };
   return states;

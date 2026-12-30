@@ -8,7 +8,10 @@ import { fetchDownload } from "../../services/fileDownload.ts";
 import { closeReactPackage, getReactPackageUi, subscribeReactPackageUi } from "../../state/reactPackageUi.ts";
 import { useEditor } from "../../state/store.ts";
 import { EditorDialog } from "../../ui/EditorDialog.tsx";
-import { downloadUrl, formatBytes, parsePreflight, preflightUrl, staleReason } from "./reactPackageModel.ts";
+import { downloadUrl, formatBytes, missingSummary, parsePreflight, preflightUrl, staleReason } from "./reactPackageModel.ts";
+
+/** El elemento que abrió el diálogo (el menú) ya no existe: el foco vuelve al botón Exportar de la cabecera. */
+const focusExportTrigger = () => document.querySelector<HTMLElement>("[data-jav-export-trigger]")?.focus();
 
 type Phase = { kind: "loading" } | { kind: "ready"; pre: ReactPackagePreflight; doc: JavDocument | null } | { kind: "error"; message: string } | { kind: "downloading"; pre: ReactPackagePreflight; doc: JavDocument | null } | { kind: "done"; pre: ReactPackagePreflight; name: string; doc: JavDocument | null };
 
@@ -73,7 +76,7 @@ export function ReactPackageDialog() {
 
   return (
     <EditorDialog open={ui.open} title="Paquete React" width={520} maxHeight={720} aria-labelledby="rpkg-title" aria-describedby="rpkg-desc" data-jav-react-package="" aria-busy={busy || undefined}
-      onDismiss={closeReactPackage} initialFocus={() => primary.current}>
+      onDismiss={closeReactPackage} initialFocus={() => primary.current} returnFocus={focusExportTrigger}>
       <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4">
         <h2 id="rpkg-title" className="flex min-w-0 items-center gap-2 truncate text-[13px] font-semibold text-fg">
           <Package size={14} aria-hidden className="shrink-0 text-muted" />
@@ -120,7 +123,7 @@ export function ReactPackageDialog() {
                 {pre.fonts.embedded.length > 0 && <li>Propias, incrustadas en el tema: {pre.fonts.embedded.join(", ")}</li>}
                 {pre.fonts.missing.length > 0 && <li>No incluidas, cárgalas en tu proyecto: {pre.fonts.missing.join(", ")}</li>}
                 <li>{pre.assets.included.length} {pre.assets.included.length === 1 ? "imagen local incluida" : "imágenes locales incluidas"}</li>
-                {pre.assets.missing.length > 0 && <li className="text-danger">{pre.assets.missing.length === 1 ? "Falta 1 recurso externo" : `Faltan ${pre.assets.missing.length} recursos externos`} (no se descargan): {pre.assets.missing.join(", ")}</li>}
+                {pre.assets.missing.length > 0 && <li className="text-danger">{missingSummary(pre.assets.missing, pre.assets.missingTruncated)}</li>}
               </ul>
             </section>
             <section aria-labelledby="rpkg-deps" className={section}>

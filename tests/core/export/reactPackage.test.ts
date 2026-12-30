@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildReactPackage, isSafePackagePath, reactPackagePreflight, REACT_PACKAGE_MAX_ASSETS, ReactPackageError, type ReactPackage } from "../../../src/core/export/reactPackage.ts";
+import { buildReactPackage, isSafePackagePath, reactPackagePreflight, REACT_PACKAGE_MAX_ASSETS, REACT_PACKAGE_MAX_MISSING, ReactPackageError, utf8Length, type ReactPackage } from "../../../src/core/export/reactPackage.ts";
 import { blankDocument } from "../../../src/core/library/starter.ts";
 import type { JavDocument, JavNode } from "../../../src/core/model/types.ts";
 
@@ -58,12 +58,9 @@ test("package: prototype links, states, motion and code layers are disclosed in 
   assert.equal(pre.docId, "doc-a");
 });
 
-test("package: only reachable local images are included; remote and unknown are listed as missing", () => {
+test("package: only reachable local images are included as files", () => {
   const doc = fixture(
-    [
-      { id: "img", type: "image", name: "Foto", src: PNG, width: 10, height: 10 },
-      { id: "remote", type: "image", src: "https://example.com/x.png?token=secreto", width: 10, height: 10 },
-    ],
+    [{ id: "img", type: "image", name: "Foto", src: PNG, width: 10, height: 10 }],
     [{ id: "other", type: "image", name: "Ajena", src: PNG.replace("AAAAAEl", "AAAAAEm"), width: 10, height: 10 }],
   );
   const pkg = buildReactPackage(doc, "screen", ID);
@@ -73,9 +70,63 @@ test("package: only reachable local images are included; remote and unknown are 
   const tsx = textOf(pkg, "src/PantallaReserva.tsx");
   assert.ok(tsx.includes(`/${assets[0]!.path.slice("public/".length)}`));
   assert.ok(!tsx.includes("data:image"));
-  const m = JSON.parse(textOf(pkg, "jav-package.json"));
-  assert.deepEqual(m.assets.missing, ["https://example.com/x.png"]);
-  assert.ok(!textOf(pkg, "jav-package.json").includes("secreto"));
+  assert.deepEqual(pkg.manifest.assets.missing, []);
+  assert.equal(pkg.manifest.assets.placeholder, null);
+});
+
+const SECRET_URL = "https://usuario:clave@cdn.secreto.example/ruta-privada/a.png?token=SECRETO#frag";
+const LEAKS = ["SECRETO", "ruta-privada", "cdn.secreto.example", "usuario:clave", "./local-privado.png", "attachment:adj", "blob:", "file:"];
+/** Todo lo entregado: archivos de texto, binarios como latin1 y la revisión previa. */
+const everythingDelivered = (pkg: ReactPackage) =>
+  [...pkg.files.map((f) => (typeof f.data === "string" ? f.data : Buffer.from(f.data).toString("latin1"))), JSON.stringify(reactPackagePreflight(pkg))].join("\n");
+
+test("package: no resource or link URL reaches any delivered file; placeholders and categories are disclosed", () => {
+  const doc = fixture([
+    { id: "remote", type: "image", name: "Remota", src: SECRET_URL, width: 10, height: 10 },
+    { id: "fillimg", type: "frame", width: 10, height: 10, fill: [{ type: "image", src: SECRET_URL }] as unknown as JavNode["fill"] },
+    { id: "adj", type: "image", src: "attachment:adj-123", width: 10, height: 10 },
+    { id: "rel", type: "image", src: "./local-privado.png", width: 10, height: 10 },
+    { id: "blob", type: "image", src: "blob:http://x/1", width: 10, height: 10 },
+    { id: "link", type: "text", text: "Ir", href: SECRET_URL },
+    { id: "inst", type: "instance", ref: "card", overrides: { "card-img": { src: SECRET_URL } } },
+  ], [
+    { id: "card", type: "frame", reusable: true, width: 20, height: 20, children: [{ id: "card-img", type: "image", src: PNG, width: 5, height: 5 }] },
+    { id: "unrelated", type: "image", src: SECRET_URL.replace("a.png", "b.png"), width: 5, height: 5 },
+  ]);
+  doc.variables["enlace"] = { type: "string", value: SECRET_URL };
+  const pkg = buildReactPackage(doc, "screen", ID);
+  const all = everythingDelivered(pkg);
+  for (const leak of LEAKS) assert.ok(!all.includes(leak), `se filtra ${leak}`);
+  const tsx = textOf(pkg, "src/PantallaReserva.tsx");
+  assert.ok(!/src=""/.test(tsx), "nunca src vacío");
+  const ph = pkg.manifest.assets.placeholder;
+  assert.ok(ph && pkg.files.some((f) => f.path === ph), "marcador transparente incluido");
+  assert.ok(tsx.includes(`/${ph!.slice("public/".length)}`));
+  const missing = pkg.manifest.assets.missing.map((m) => `${m.category}:${m.layer}`).sort();
+  assert.deepEqual(missing, ["attachment:adj", "local:rel", "other:blob", "remote:fillimg", "remote:inst", "remote:remote", "variable:$enlace"]);
+  assert.equal(pkg.manifest.assets.missingTruncated, false);
+  // Los enlaces se omiten y se declaran.
+  assert.ok(pkg.manifest.limits.some((l) => l.feature === "hrefs" && l.support === "none"));
+  assert.match(textOf(pkg, "README.md"), /Enlaces web de capas/);
+});
+
+test("package: missing references are bounded and truncation is reported", () => {
+  const doc = fixture(Array.from({ length: 60 }, (_, i) => ({ id: `r${i}`, type: "image" as const, src: `https://x.example/${i}.png`, width: 1, height: 1 })));
+  const pkg = buildReactPackage(doc, "screen", ID);
+  assert.equal(pkg.manifest.assets.missing.length, REACT_PACKAGE_MAX_MISSING);
+  assert.equal(pkg.manifest.assets.missingTruncated, true);
+  assert.match(textOf(pkg, "README.md"), /lista se cortó/);
+});
+
+test("package: byte budget is consumed before decoding; invalid base64 is rejected before decoding", () => {
+  let decoded = 0;
+  const decode = (b64: string) => { decoded++; return new Uint8Array(b64.length); };
+  const big = `data:image/png;base64,${"A".repeat(4000)}`;
+  assert.throws(() => buildReactPackage(fixture([{ id: "b", type: "image", name: "b", src: big, width: 1, height: 1 }]), "screen", ID, undefined, { maxBytes: 2000, decode }), /supera/);
+  assert.equal(decoded, 0);
+  assert.throws(() => buildReactPackage(fixture([{ id: "b", type: "image", name: "b", src: "data:image/png;base64,AAA=A", width: 1, height: 1 }]), "screen", ID, undefined, { decode }), /imagen/);
+  assert.equal(decoded, 0);
+  assert.equal(utf8Length("aé€😀"), 1 + 2 + 3 + 4);
 });
 
 test("package: Code Connect never imports repository modules", () => {

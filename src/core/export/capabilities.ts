@@ -54,7 +54,7 @@ export const EXPORT_CAPABILITIES: Readonly<Record<ExportOutput, ExportOutputInfo
       fonts: { support: "partial", note: "Las fuentes propias van incrustadas en el tema; las de Google se enlazan en index.html y necesitan red; Inter y las demás no se incluyen: el manifiesto las lista." },
       code: { support: "partial", note: STATIC_CODE },
       codeConnect: { support: "partial", note: "No importa módulos de tu repositorio: las instancias conectadas usan el componente generado para que el paquete compile solo." },
-      hrefs: { support: "full", note: "Los enlaces web válidos de textos y frames se conservan." },
+      hrefs: { support: "none", note: "Los destinos de los enlaces web se omiten: el paquete es visual y no copia direcciones que puedan llevar datos privados." },
     },
   },
   html: {

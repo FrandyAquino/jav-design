@@ -54,7 +54,7 @@ export function TopBar({ homeOpen = false, onHome }: { homeOpen?: boolean; onHom
         <CommandsButton />
         <Popover
           trigger={() => (
-            <button type="button" className={`jav-raised ${styles.export}`}>
+            <button type="button" data-jav-export-trigger="" className={`jav-raised ${styles.export}`}>
               <Download size={15} aria-hidden /> Exportar <ChevronDown size={13} aria-hidden className={styles.chevron} />
             </button>
           )}
