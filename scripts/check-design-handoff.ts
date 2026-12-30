@@ -249,6 +249,17 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
     }
     if (region === "save") assert.equal(failed.actualBox.x - failed.referenceBox.x, 4);
   }
+  await timed("tamaño fraccional", async () => {
+    // Solo cambia el tamaño CSS medido (384,4 px): el PNG a 1× redondea a 384. El comparador lo marca diferente y el
+    // recibo debe conservar esa medida hasta el panel.
+    await project!.compile('#shot > [data-jav-id="card"] { width: 384.4px !important; min-width: 384.4px !important; }');
+    const fractional = await check("tamano-fraccional", "different", base, await app.capture(dist, card, 384));
+    assert.notEqual(fractional.actualSize?.width, fractional.referenceSize.width);
+    assert.equal((await submit("tamano-fraccional", base, fractional)).status, "recorded");
+    await panel("tamano-fraccional", { implementation: "unchecked", visual: "warning", acceptance: "waiting" });
+    const text = await editor.page.evaluate<string>(`document.querySelector('[data-jav-handoff-flow]').innerText`);
+    assert.match(text, /tamaño 384[.,]\d+×228 frente a 384×228/, text.slice(-400));
+  });
   await timed("compilar corrección", () => project!.compile());
   const fixed = await timed("capturar corrección", () => app.capture(dist, card, 384));
   const correction = await check("corregido", "match", base, fixed);

@@ -57,6 +57,8 @@ export function receiptOf(report: DesignComparison, referenceSha256: string): Re
     ...(failed.length && { failedRegions: failed.slice(0, RECEIPT_LIMITS.failedRegions) }),
     ...(overflowed !== undefined && { overflowed }),
     ...(clipped !== undefined && { clipped }),
+    referenceSize: report.referenceSize,
+    ...(report.actualSize && { actualSize: report.actualSize }),
   };
 }
 

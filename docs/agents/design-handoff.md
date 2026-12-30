@@ -104,6 +104,7 @@ Compatibilidad: un MCP directo sin firma sigue leyendo y la CLI sigue usando sus
 | `viewportWidth` | 1–4000 |
 | `referenceSha256`, `actualSha256` | Hex de 64. El artefacto guardado es la huella de la imagen comparada (o de la referencia) |
 | `score` | Porcentaje 0–100 de píxeles dentro de tolerancia, como `compareDesign` |
+| `referenceSize`, `actualSize` | Tamaños CSS medidos (≤ 100 000). `referenceSize` debe ser el de la referencia servida. Si difieren, la diferencia está medida aunque el PNG redondee igual; `match` exige que coincidan |
 | `different`, `pixels`, `regions`, `overflowed`, `clipped` | Cifras acotadas. `overflowed` es el veredicto de la medición del proyecto, no una propiedad de capa |
 | `failedRegions` | Hasta 10 ids de capas medidas en la referencia |
 

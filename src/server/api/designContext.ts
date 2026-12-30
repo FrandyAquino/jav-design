@@ -402,6 +402,7 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
         pixels: Math.round(reference.width * reference.scale) * Math.round(reference.height * reference.scale),
         regions: reference.regions.length,
         names: new Set(reference.regions.slice(0, 256).map((r) => r.name)),
+        size: { width: reference.width, height: reference.height },
       };
       served.set(createHash("sha256").update(Buffer.from(image, "base64")).digest("hex"), {
         viewport: reference.viewportWidth, ...(p.run && { run: p.run }), coverage,

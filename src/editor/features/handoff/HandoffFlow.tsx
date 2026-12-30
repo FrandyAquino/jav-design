@@ -119,6 +119,8 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
         {STATUS_LABEL[current.status]} a {current.viewportWidth} px · {current.consumer}
         {current.score !== undefined && ` · ${scoreLabel(current.score)} % dentro de tolerancia`}
         {current.regions && ` · ${current.regions.failed} de ${current.regions.checked} capas fallan`}
+        {current.actualSize && current.referenceSize && (current.actualSize.width !== current.referenceSize.width || current.actualSize.height !== current.referenceSize.height) &&
+          ` · tamaño ${current.actualSize.width}×${current.actualSize.height} frente a ${current.referenceSize.width}×${current.referenceSize.height}`}
         {' · informe '}<span className="font-mono">{current.artifact.slice(0, 12)}</span>
       </p>}
       {model.canAccept && <div className="flex flex-col gap-1.5">

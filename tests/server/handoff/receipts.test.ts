@@ -12,6 +12,7 @@ import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
 import { createReceiptStore } from "../../../src/server/handoff/receiptStore.ts";
 import { createHandoffMessages } from "../../../src/server/editor/handoffMessages.ts";
 import { receiptOf } from "../../../src/server/cli/handoff.ts";
+import { compareDesign, type DesignReference } from "../../../src/server/cli/compareDesign.ts";
 import { DocStore } from "../../../src/server/storage/documents.ts";
 import { AttachmentStore } from "../../../src/server/storage/attachments.ts";
 import type { HandoffStatus } from "../../../src/core/handoff/receipts.ts";
@@ -95,7 +96,8 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
   const cli = (p: Record<string, unknown>) => get({ run: RUN, ...p, [DESIGN_CLI]: true, [DESIGN_CONSUMER]: CLI });
   const receipt = (extra: Record<string, unknown> = {}) => ({
     status: "match", viewportWidth: 40, referenceSha256: REF_SHA, actualSha256: ACTUAL, score: 100, pixels: 800, different: 0,
-    regions: { checked: 1, failed: 0 }, overflowed: false, clipped: false, ...extra,
+    regions: { checked: 1, failed: 0 }, overflowed: false, clipped: false,
+    referenceSize: { width: 40, height: 20 }, actualSize: { width: 40, height: 20 }, ...extra,
   });
   return {
     dir, store, rpc, get, cli, editor, receipt, notices, receipts, locks,
@@ -265,6 +267,9 @@ test("recibo: el servidor no confía en el estado declarado", async (t) => {
     [{ regions: { checked: 0, failed: 0 } }, /todas las regiones/],
     [{ regions: { checked: 2, failed: 0 } }, /todas las regiones/],
     [{ pixels: 799 }, /toda la imagen/],
+    [{ referenceSize: { width: 41, height: 20 } }, /tamaño de referencia/],
+    [{ actualSize: undefined }, /incompleta/],
+    [{ actualSize: { width: 40.1, height: 20 } }, /coincidencia con diferencias/],
     [{ pixels: 801 }, /toda la imagen/],
     [{ status: "different", score: 50, different: 100, pixels: 799 }, /toda la imagen/],
     [{ status: "different", score: 90, different: 80, regions: { checked: 1, failed: 1 }, failedRegions: ["otra"] }, /no se midieron/],
@@ -278,6 +283,31 @@ test("recibo: el servidor no confía en el estado declarado", async (t) => {
   assert.equal(((await s.cli({ contextId, receipt: s.receipt() })) as { status: string }).status, "recorded");
   const larger = s.receipt({ status: "different", score: 80, different: 200, pixels: 1000, regions: { checked: 1, failed: 1 }, failedRegions: ["txt"] });
   assert.equal(((await s.cli({ contextId, receipt: larger })) as { status: string }).status, "recorded");
+});
+
+test("regresión: diferencia solo de tamaño CSS con PNG idéntico se registra como diferencia medida", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s);
+  const served = (await s.cli({ contextId, reference: true, viewportWidth: 40 })) as { image: string; reference: DesignReference & { contextId: string } };
+  const png = Buffer.from(served.image, "base64");
+  // El proyecto mide 40,1 px CSS; a escala 1 el PNG redondea a los mismos 40×20 píxeles.
+  const manifest = {
+    contextId, revision: served.reference.revision, frameId: served.reference.frameId, viewportWidth: 40, scale: 1,
+    theme: served.reference.theme, width: 40.1, height: 20, regions: served.reference.regions, crop: "element",
+    resourcesReady: true, buildId: "b1", buildIdAfter: "b1", overflow: false, clipped: false,
+  };
+  const report = await compareDesign(png, png, served.reference, manifest, join(s.dir, "comparacion"));
+  assert.equal(report.status, "different");
+  assert.equal(report.score, 100);
+  const input = receiptOf(report, REF_SHA);
+  assert.deepEqual([input.referenceSize, input.actualSize], [{ width: 40, height: 20 }, { width: 40.1, height: 20 }]);
+  const saved = (await s.cli({ contextId, receipt: input })) as { status: string; receiptId: string };
+  assert.equal(saved.status, "recorded");
+  const shown = (await s.editor({ type: "handoff:status" })).result!.receipts.find((r) => r.id === saved.receiptId)!;
+  assert.equal(shown.status, "different");
+  assert.deepEqual(shown.actualSize, { width: 40.1, height: 20 });
+  // Declararla coincidencia con esos tamaños se rechaza.
+  await assert.rejects(s.cli({ contextId, receipt: { ...input, status: "match" } }), /coincidencia con diferencias/);
 });
 
 test("recibo: una llamada cancelada no registra nada", async (t) => {
@@ -336,7 +366,7 @@ test("aceptación: reinicio del servidor no recupera vigencia; otro documento no
   await restarted.flush();
 });
 
-test("CLI: el resumen del recibo solo lleva cifras, huellas e ids de capa", () => {
+test("CLI: el resumen del recibo solo lleva cifras, huellas, tamaños e ids de capa", () => {
   const report = {
     status: "different", reason: "texto libre de la CLI", contextId: "c", revision: "r", frameId: "f", viewportWidth: 820, scale: 1,
     theme: {}, referenceSize: { width: 1, height: 1 }, thresholds: {} as never, actualSha256: ACTUAL, score: 0.9,
@@ -345,6 +375,6 @@ test("CLI: el resumen del recibo solo lleva cifras, huellas e ids de capa", () =
   const input = receiptOf(report, REF_SHA);
   assert.deepEqual(input, {
     status: "different", viewportWidth: 820, referenceSha256: REF_SHA, actualSha256: ACTUAL, score: 0.9, different: 3, pixels: 100,
-    regions: { checked: 2, failed: 1 }, failedRegions: ["a"],
+    regions: { checked: 2, failed: 1 }, failedRegions: ["a"], referenceSize: { width: 1, height: 1 },
   });
 });

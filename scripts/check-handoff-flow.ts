@@ -84,7 +84,7 @@ try {
   const failed = ref.reference.regions.slice(0, 2).map((r) => r.name);
   await assert.rejects(reader.call("getDesignContext", { contextId: context.contextId, run: RUN, receipt: { status: "match", viewportWidth: 384, referenceSha256: "0".repeat(64) } }), /referencia autorizada/);
   checks.push({ name: "recibo sin referencia servida rechazado", ok: true });
-  const fixtureReceipt = { status: "different", viewportWidth: 384, referenceSha256: refSha, actualSha256: "a".repeat(64), score: 96.2, pixels: coveredPixels(ref.reference), different: 3327, regions: { checked: ref.reference.regions.length, failed: failed.length }, failedRegions: failed, overflowed: false, clipped: false };
+  const fixtureReceipt = { status: "different", viewportWidth: 384, referenceSha256: refSha, actualSha256: "a".repeat(64), score: 96.2, pixels: coveredPixels(ref.reference), different: 3327, regions: { checked: ref.reference.regions.length, failed: failed.length }, failedRegions: failed, overflowed: false, clipped: false, referenceSize: { width: ref.reference.width, height: ref.reference.height }, actualSize: { width: ref.reference.width, height: ref.reference.height } };
   // Cobertura parcial: menos regiones o menos píxeles que la referencia servida se rechaza.
   await assert.rejects(reader.call("getDesignContext", { contextId: context.contextId, run: RUN, receipt: { ...fixtureReceipt, status: "match", score: 100, different: 0, regions: { checked: Math.max(0, ref.reference.regions.length - 1), failed: 0 }, failedRegions: undefined } }), /regiones/);
   checks.push({ name: "cobertura parcial rechazada", ok: true });
@@ -121,7 +121,7 @@ try {
   await click(s, "[data-handoff-allow]");
   const served2 = await ref2;
   const sha2 = createHash("sha256").update(Buffer.from(served2.image, "base64")).digest("hex");
-  await reader.call("getDesignContext", { contextId: again.contextId, run: RUN, receipt: { status: "match", viewportWidth: 384, referenceSha256: sha2, actualSha256: "b".repeat(64), score: 100, pixels: coveredPixels(served2.reference), different: 0, regions: { checked: served2.reference.regions.length, failed: 0 }, overflowed: false, clipped: false } });
+  await reader.call("getDesignContext", { contextId: again.contextId, run: RUN, receipt: { status: "match", viewportWidth: 384, referenceSha256: sha2, actualSha256: "b".repeat(64), score: 100, pixels: coveredPixels(served2.reference), different: 0, regions: { checked: served2.reference.regions.length, failed: 0 }, overflowed: false, clipped: false, referenceSize: { width: served2.reference.width, height: served2.reference.height }, actualSize: { width: served2.reference.width, height: served2.reference.height } } });
   await expectTone(s, "visual", "done", "comparación vigente coincide");
   await s.page.evaluate(`(() => { window.__u3 = document.querySelector('${accept}'); })()`);
   await s.rpc("batch", { ops: [{ op: "update", id: "card", props: { name: "Otra vez" } }] });

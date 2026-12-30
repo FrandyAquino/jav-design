@@ -23,6 +23,8 @@ export type ReceiptStatus = (typeof RECEIPT_STATUSES)[number];
 const hex = z.string().regex(/^[a-f0-9]{64}$/);
 const nodeId = z.string().regex(/^[^\p{Cc}\p{Cf}/]{1,256}$/u);
 const count = z.int().min(0).max(1e9);
+/** Tamaño CSS medido (referencia o implementación). Acotado; nunca rutas ni texto. */
+const size = z.strictObject({ width: z.number().positive().max(100_000), height: z.number().positive().max(100_000) });
 
 /** Lo que la CLI aporta tras `jav handoff compare`. Solo cifras, huellas e ids de capa. */
 export const ReceiptInputSchema = z.strictObject({
@@ -39,6 +41,9 @@ export const ReceiptInputSchema = z.strictObject({
   /** Veredicto de la medición del proyecto (desbordó o recortó), no una propiedad de nodo. */
   overflowed: z.boolean().optional(),
   clipped: z.boolean().optional(),
+  /** Tamaños CSS de la referencia y de la implementación medida: una diferencia de tamaño es un motivo medido. */
+  referenceSize: size.optional(),
+  actualSize: size.optional(),
 });
 export type ReceiptInput = z.infer<typeof ReceiptInputSchema>;
 
@@ -65,6 +70,9 @@ export const ReceiptSchema = z.strictObject({
   /** Veredicto de la medición del proyecto (desbordó o recortó), no una propiedad de nodo. */
   overflowed: z.boolean().optional(),
   clipped: z.boolean().optional(),
+  /** Tamaños CSS de la referencia y de la implementación medida: una diferencia de tamaño es un motivo medido. */
+  referenceSize: size.optional(),
+  actualSize: size.optional(),
   at: z.number().int().nonnegative(),
   accepted: z.strictObject({ at: z.number().int().nonnegative(), withDifferences: z.boolean() }).optional(),
 });
@@ -86,6 +94,8 @@ export interface ReceiptCoverage {
   /** Regiones medidas en la referencia servida y, acotados, sus ids. */
   regions: number;
   names: ReadonlySet<string>;
+  /** Tamaño CSS de la referencia servida. */
+  size: { width: number; height: number };
 }
 
 export function receiptProblem(r: ReceiptInput, coverage?: ReceiptCoverage): string | undefined {
@@ -95,15 +105,20 @@ export function receiptProblem(r: ReceiptInput, coverage?: ReceiptCoverage): str
   if (r.failedRegions && r.regions && r.failedRegions.length !== Math.min(r.regions.failed, RECEIPT_LIMITS.failedRegions))
     return "Las capas citadas no coinciden con las que fallan.";
   if (!isAcceptable(r.status)) return undefined;
-  if (!r.actualSha256 || r.score === undefined || !r.pixels || r.different === undefined || !r.regions || r.overflowed === undefined || r.clipped === undefined)
+  if (!r.actualSha256 || r.score === undefined || !r.pixels || r.different === undefined || !r.regions || r.overflowed === undefined ||
+      r.clipped === undefined || !r.referenceSize || !r.actualSize)
     return "La comparación está incompleta.";
+  if (coverage && (r.referenceSize.width !== coverage.size.width || r.referenceSize.height !== coverage.size.height))
+    return "El tamaño de referencia no corresponde a la referencia servida.";
   if (coverage) {
     if (r.regions.checked !== coverage.regions) return "La comparación no cubre todas las regiones de la referencia.";
     // Sin diferencia de tamaño la comparación cubre exactamente la referencia; con ella, el lienzo mayor.
     if (r.status === "match" ? r.pixels !== coverage.pixels : r.pixels < coverage.pixels)
       return "La comparación no cubre toda la imagen de la referencia.";
   }
-  const clean = r.score >= DESIGN_THRESHOLDS.minScore && r.different === 0 && r.regions.failed === 0 && !r.overflowed && !r.clipped;
+  // `compareDesign` también marca diferencia cuando el tamaño CSS medido difiere aunque el PNG redondee igual.
+  const sameSize = r.actualSize.width === r.referenceSize.width && r.actualSize.height === r.referenceSize.height;
+  const clean = r.score >= DESIGN_THRESHOLDS.minScore && r.different === 0 && r.regions.failed === 0 && !r.overflowed && !r.clipped && sameSize;
   if (r.status === "match" && !clean) return "La comparación declara coincidencia con diferencias medidas.";
   if (r.status === "different" && clean) return "La comparación declara diferencias sin ninguna medida que las respalde.";
   return undefined;
