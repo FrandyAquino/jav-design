@@ -280,3 +280,5 @@ U11 ebd0963 revisor independiente sinbloqueadores en diffcompleto/fixfinal,53foc
 U10 followup PR35 fusionado concinco checksverdes, reviewestática clara y6750suite exactfef77ea8; mergebd9dfc90. Padre actualizadofastforward, integraciónfinal conU11 pendiente.
 
 U12 b152ab54dd6b4e7053131ca71249ed3923ac8532 restaura fixturelegacy byteidénticoalbase (padre diffvacío confirmado), preserva altvacío legado sininferirnombre y distinguemodelo/UI unset/decorativa; raíces/props/variantes semánticas incluidas. Autor474focalizadas/types/lint163/build/bundle668949/consumercompile/4browser. Padre inspecciona darknarrowwarning. PR36 actualizado; revisiónfresh en curso, suiteencola trasU11.
+
+U11 ebd0963 sesión84762exit0:6709/6709cero fallos/omisiones/cancelaciones222,58s (`/tmp/jav-product-14-u11-final-full.log`). PR34 conflictingtrasU10guard; autor mergeactualintegration sinrebase/force preservandoambasvalidaciones, gates/browser/mergehead nuevo requeriráreview/suite. U12b152ab54 suiteexacta fijainiciada `/tmp/jav-product-14-u12-release-*`, revisiónindependiente sigueactiva.
