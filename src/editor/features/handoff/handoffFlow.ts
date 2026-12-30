@@ -9,13 +9,25 @@ import type { JavDocument, JavNode } from '../../../core/model/types.ts';
 export type StepTone = 'done' | 'waiting' | 'warning' | 'historical' | 'unchecked';
 export interface FlowStep { key: 'context' | 'implementation' | 'visual' | 'behavior' | 'acceptance'; title: string; tone: StepTone; detail: string }
 
-/** Frame raíz de la página que contiene la capa: así revisar una capa con diferencias no cambia de entrega. */
-export function handoffRoot(doc: JavDocument | null, id: string | undefined): JavNode | null {
-  if (!doc || !id) return null;
-  const found = locate(doc, id.split('/')[0]!);
-  if (!found) return null;
-  const root = found.page.children.find((r) => r.id === found.node.id || isDescendant(r, found.node.id));
-  return root?.type === 'frame' ? root : null;
+const frameOf = (doc: JavDocument, id: string | undefined) => {
+  const node = id && !id.includes('/') ? locate(doc, id)?.node : undefined;
+  return node?.type === 'frame' ? node : null;
+};
+
+/**
+ * Destino de la entrega: solo el frame que la persona confirmó, nunca un antepasado deducido. Seleccionar una capa
+ * dentro del destino (p. ej. para revisar una diferencia) lo conserva; otro frame seleccionado solo se ofrece.
+ */
+export function handoffTarget(doc: JavDocument | null, docId: string, selection: readonly string[], pinned: { docId: string; frameId: string } | null) {
+  if (!doc) return { target: null, candidate: null, missing: false };
+  const target = pinned && pinned.docId === docId ? frameOf(doc, pinned.frameId) : null;
+  const selected = selection.length === 1 ? frameOf(doc, selection[0]) : null;
+  const inside = !!target && !!selected && (selected.id === target.id || isDescendant(target, selected.id));
+  return {
+    target,
+    candidate: selected && !inside ? selected : null,
+    missing: !!pinned && pinned.docId === docId && !target,
+  };
 }
 
 /** Capas del frame con Code Connect guardado (lo que el cliente externo verá como componentes del proyecto). */
@@ -32,6 +44,9 @@ const VISUAL: Record<ReceiptStatus, { tone: StepTone; detail: string }> = {
   unverified: { tone: 'warning', detail: 'Faltan medidas o recursos: la comparación no acredita la pantalla.' },
   incomparable: { tone: 'warning', detail: 'Ancho, escala, tema o recorte distintos: no se pudo comparar.' },
 };
+
+/** Trunca hacia abajo: 99,93 nunca se muestra como 100. */
+export const scoreLabel = (score: number) => (Math.floor(score * 10) / 10).toLocaleString('es', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export const STATUS_LABEL: Record<ReceiptStatus, string> = {
   match: 'Coincide', different: 'Con diferencias', stale: 'Obsoleta', unverified: 'Sin verificar', incomparable: 'No comparable',

@@ -5,7 +5,7 @@ import type { JavNode } from '../../../core/model/types.ts';
 import { findResolved } from '../../../core/render/resolve.ts';
 import { requestHandoff } from '../../services/net.ts';
 import { useEditor } from '../../state/store.ts';
-import { flowModel, mappedComponents, STATUS_LABEL, type StepTone } from './handoffFlow.ts';
+import { flowModel, mappedComponents, scoreLabel, STATUS_LABEL, type StepTone } from './handoffFlow.ts';
 
 const TONE: Record<StepTone, { icon: typeof Check; color: string; label: string }> = {
   done: { icon: Check, color: 'text-[var(--shell-ok)]', label: 'Hecho' },
@@ -117,7 +117,7 @@ export default function HandoffFlow({ frame }: { frame: JavNode }) {
       </div> : null}
       {current && <p className="text-[11px] text-[var(--shell-muted)]">
         {STATUS_LABEL[current.status]} a {current.viewportWidth} px
-        {current.score !== undefined && ` · ${(current.score * 100).toFixed(1)} % dentro de tolerancia`}
+        {current.score !== undefined && ` · ${scoreLabel(current.score)} % dentro de tolerancia`}
         {current.regions && ` · ${current.regions.failed} de ${current.regions.checked} capas fallan`}
         {' · informe '}<span className="font-mono">{current.artifact.slice(0, 12)}</span>
       </p>}

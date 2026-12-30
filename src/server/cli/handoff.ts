@@ -47,7 +47,7 @@ export function receiptOf(report: DesignComparison, referenceSha256: string): Re
     viewportWidth: report.viewportWidth,
     referenceSha256,
     ...(report.actualSha256 && { actualSha256: report.actualSha256 }),
-    ...(report.score !== undefined && { score: Math.min(1, Math.max(0, report.score)) }),
+    ...(report.score !== undefined && { score: report.score }),
     ...(report.different !== undefined && { different: report.different }),
     ...(report.pixels !== undefined && { pixels: report.pixels }),
     ...(report.regions && { regions: { checked: report.regions.length, failed: failed.length } }),

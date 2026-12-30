@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { flowModel, handoffRoot, mappedComponents } from '../../../../src/editor/features/handoff/handoffFlow.ts';
+import { flowModel, handoffTarget, mappedComponents, scoreLabel } from '../../../../src/editor/features/handoff/handoffFlow.ts';
 import type { HandoffReceipt, HandoffStatus } from '../../../../src/core/handoff/receipts.ts';
 import type { JavDocument } from '../../../../src/core/model/types.ts';
 
@@ -42,16 +42,25 @@ test('recorrido: solo un recibo vigente y completo se puede aceptar; el comporta
   assert.equal(done.canAccept, false);
 });
 
-test('raíz de entrega: una capa hija conserva su frame raíz; capas sueltas no tienen entrega', () => {
+test('destino de entrega: explícito, sin ampliarse a un antepasado y estable al revisar capas interiores', () => {
   const doc = {
     version: 2, pages: [{ id: 'p', name: 'P', children: [
       { id: 'f', type: 'frame', children: [{ id: 'btn', type: 'frame', codeConnect: { import: 'x' }, children: [{ id: 't', type: 'text', text: 'a' }] }] },
       { id: 'suelto', type: 'text', text: 'b' },
     ] }],
   } as unknown as JavDocument;
-  assert.equal(handoffRoot(doc, 't')?.id, 'f');
-  assert.equal(handoffRoot(doc, 'f')?.id, 'f');
-  assert.equal(handoffRoot(doc, 'suelto'), null);
-  assert.equal(handoffRoot(doc, 'nada'), null);
-  assert.equal(mappedComponents(handoffRoot(doc, 't')!), 1);
+  // Sin confirmar no hay destino: solo se ofrece el frame seleccionado exacto, nunca un antepasado.
+  assert.deepEqual(handoffTarget(doc, 'd', ['t'], null), { target: null, candidate: null, missing: false });
+  assert.equal(handoffTarget(doc, 'd', ['btn'], null).candidate?.id, 'btn');
+  assert.equal(handoffTarget(doc, 'd', ['btn'], null).target, null);
+  // Confirmado «f»: revisar una capa interior lo conserva; otro frame solo se ofrece.
+  const pinned = { docId: 'd', frameId: 'f' };
+  assert.equal(handoffTarget(doc, 'd', ['t'], pinned).target?.id, 'f');
+  assert.equal(handoffTarget(doc, 'd', ['btn'], pinned).candidate, null);
+  assert.equal(handoffTarget(doc, 'd', ['suelto'], pinned).candidate, null);
+  assert.equal(handoffTarget(doc, 'otro', ['f'], pinned).target, null);
+  assert.equal(handoffTarget(doc, 'd', [], { docId: 'd', frameId: 'nada' }).missing, true);
+  assert.equal(mappedComponents(handoffTarget(doc, 'd', [], pinned).target!), 1);
+  assert.equal(scoreLabel(99.93), '99,9');
+  assert.equal(scoreLabel(100), '100,0');
 });

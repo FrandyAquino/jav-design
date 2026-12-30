@@ -5,7 +5,7 @@ import { mkdtemp, readFile, readdir, realpath, rm, stat } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { createDesignContext, DESIGN_CLI } from "../../../src/server/api/designContext.ts";
+import { createDesignContext, DESIGN_ABORT, DESIGN_CLI } from "../../../src/server/api/designContext.ts";
 import { createGuards } from "../../../src/server/api/guards.ts";
 import { createDocLocks } from "../../../src/server/api/docLocks.ts";
 import { createRpc, type EditorBridge } from "../../../src/server/api/rpc.ts";
@@ -66,29 +66,33 @@ async function setup(t: { after: (fn: () => Promise<void>) => void }) {
       throw Error("inesperado");
     },
   };
-  const rpc = createRpc(store, bridge, new AttachmentStore(dir));
+  const locks = createDocLocks();
+  const rpc = createRpc(store, bridge, new AttachmentStore(dir), { exclusive: locks });
   await rpc.batch!({ ops: [{ op: "insert", node: { id: "card", type: "frame", name: "Ficha", width: 40, height: 20 } }] });
   const notices: string[] = [];
   const receipts = createReceiptStore({ dir: join(dir, "private", "handoff-receipts"), now: () => now });
+  let visible: string | undefined = store.active;
   const get = createDesignContext({
-    store, bridge, guards: createGuards(store), options: { isChatAgent: (a) => a === "Chat" }, exclusive: createDocLocks(),
+    store, bridge, guards: createGuards(store), options: { isChatAgent: (a) => a === "Chat" }, exclusive: locks,
     icons: async () => undefined, receipts, onHandoff: (id) => notices.push(id),
     clock: { now: () => now, setTimeout: () => 0, clearTimeout: () => {} },
   });
   t.after(async () => get.dispose());
   const replies: Record<string, unknown>[] = [];
   const ws = { OPEN: 1, readyState: 1, send: (data: string) => replies.push(JSON.parse(data)) } as never;
-  const messages = createHandoffMessages({ store, receipts, contexts: get.contextsFor, changed: (id) => notices.push(id) });
+  const messages = createHandoffMessages({ store, receipts, contexts: get.contextsFor, changed: (id) => notices.push(id), exclusive: locks, viewDocOf: () => visible });
   const editor = async (msg: Record<string, unknown>) => {
     await messages(ws, { ref: "r", docId: store.active, frameId: "card", ...msg });
     return replies.pop() as { ok: boolean; error?: string; result?: HandoffStatus };
   };
   const cli = (p: Record<string, unknown>) => get({ ...p, [DESIGN_CLI]: true });
   const receipt = (extra: Record<string, unknown> = {}) => ({
-    status: "match", viewportWidth: 40, referenceSha256: REF_SHA, actualSha256: ACTUAL, score: 1, ...extra,
+    status: "match", viewportWidth: 40, referenceSha256: REF_SHA, actualSha256: ACTUAL, score: 100, pixels: 800, different: 0,
+    regions: { checked: 3, failed: 0 }, overflow: false, clipped: false, ...extra,
   });
   return {
-    dir, store, rpc, get, cli, editor, receipt, notices, receipts,
+    dir, store, rpc, get, cli, editor, receipt, notices, receipts, locks,
+    setVisible: (v: string | undefined) => { visible = v; },
     setConsent: (v: boolean) => { consent = v; }, setWindows: (w: typeof windows) => { windows = w; }, view,
     advance: (ms: number) => { now += ms; },
   };
@@ -110,7 +114,7 @@ test("recibo: solo la utilidad local con referencia autorizada registra una comp
   await s.cli({ contextId, reference: true, viewportWidth: 40 });
   await assert.rejects(s.cli({ contextId, receipt: s.receipt({ referenceSha256: "c".repeat(64) }) }), /referencia autorizada/);
   await assert.rejects(s.cli({ contextId, receipt: s.receipt({ viewportWidth: 41 }) }), /referencia autorizada/);
-  await assert.rejects(s.cli({ contextId, receipt: s.receipt({ failedRegions: ["otra"] }) }), /no se midieron/);
+  await assert.rejects(s.cli({ contextId, receipt: s.receipt({ status: "different", score: 90, different: 80, regions: { checked: 3, failed: 1 }, failedRegions: ["otra"] }) }), /no se midieron/);
   await assert.rejects(s.cli({ contextId, receipt: { ...s.receipt(), path: "/tmp/x" } }), /inválidos/);
   await assert.rejects(s.cli({ contextId, agent: "Chat", receipt: s.receipt() }), /contexto|local/);
   const saved = (await s.cli({ contextId, receipt: s.receipt() })) as { status: string; receiptId: string };
@@ -148,7 +152,11 @@ test("aceptación: solo el recibo vigente y comparado; un cambio posterior lo vu
   const contextId = await context(s);
   await s.cli({ contextId, reference: true, viewportWidth: 40 });
   const { receiptId, revision } = (await s.cli({ contextId, receipt: s.receipt() })) as { receiptId: string; revision: string };
-  const unverified = (await s.cli({ contextId, receipt: s.receipt({ status: "unverified", score: undefined }) })) as { receiptId: string };
+  const unverified = (await s.cli({ contextId, receipt: { status: "unverified", viewportWidth: 40, referenceSha256: REF_SHA } })) as { receiptId: string };
+  // Otra ventana (o Inicio) no acepta aunque conozca el recibo.
+  s.setVisible(undefined);
+  assert.match((await s.editor({ type: "handoff:accept", revision, receiptId })).error!, /esta ventana/);
+  s.setVisible(s.store.active);
   assert.match((await s.editor({ type: "handoff:accept", revision, receiptId: unverified.receiptId })).error!, /no acredita/);
   assert.match((await s.editor({ type: "handoff:accept", revision: "x-1", receiptId })).error!, /cambió/);
   assert.match((await s.editor({ type: "handoff:accept", frameId: "otro", revision, receiptId })).error!, /no existe/);
@@ -170,16 +178,76 @@ test("aceptación: solo el recibo vigente y comparado; un cambio posterior lo vu
   await assert.rejects(s.cli({ contextId, receipt: s.receipt() }), /cambió|caducó/);
 });
 
+test("recibo: el servidor no confía en el estado declarado", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s);
+  await s.cli({ contextId, reference: true, viewportWidth: 40 });
+  const bad: [Record<string, unknown>, RegExp][] = [
+    [{ status: "match", viewportWidth: 40, referenceSha256: REF_SHA }, /incompleta/],
+    [{ actualSha256: undefined }, /incompleta/],
+    [{ score: 99.93 }, /coincidencia con diferencias/],
+    [{ different: 1 }, /coincidencia con diferencias/],
+    [{ regions: { checked: 3, failed: 1 }, failedRegions: [] }, /citadas|coincidencia/],
+    [{ overflow: true }, /coincidencia con diferencias/],
+    [{ clipped: true }, /coincidencia con diferencias/],
+    [{ status: "different" }, /sin ninguna medida/],
+    [{ regions: { checked: 1, failed: 2 } }, /más capas/],
+    [{ different: 900 }, /más píxeles/],
+  ];
+  for (const [extra, error] of bad) {
+    const input = extra.referenceSha256 ? extra : s.receipt(extra);
+    await assert.rejects(s.cli({ contextId, receipt: input }), error, JSON.stringify(extra));
+  }
+  assert.equal((await s.editor({ type: "handoff:status" })).result!.receipts.length, 0);
+});
+
+test("recibo: una llamada cancelada no registra nada", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s);
+  await s.cli({ contextId, reference: true, viewportWidth: 40 });
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(s.get({ contextId, receipt: s.receipt(), [DESIGN_CLI]: true, [DESIGN_ABORT]: controller.signal }));
+  assert.equal((await s.editor({ type: "handoff:status" })).result!.receipts.length, 0);
+});
+
+test("aceptación: se valida y escribe dentro del candado del documento", async (t) => {
+  const s = await setup(t);
+  const contextId = await context(s);
+  await s.cli({ contextId, reference: true, viewportWidth: 40 });
+  const { receiptId, revision } = (await s.cli({ contextId, receipt: s.receipt() })) as { receiptId: string; revision: string };
+  // Un commit que ya tiene el candado termina antes de que la aceptación compruebe la revisión.
+  let release!: () => void;
+  const held = s.locks(s.store.active, () => new Promise<void>((r) => { release = r; }));
+  const pending = s.editor({ type: "handoff:accept", revision, receiptId });
+  await new Promise((r) => setTimeout(r, 20));
+  s.setVisible("otro");
+  release();
+  await held;
+  assert.match((await pending).error!, /esta ventana/);
+  s.setVisible(s.store.active);
+  // Mismo candado que los commits (como en main.ts): aceptación y lote concurrentes se serializan. O se acepta la
+  // revisión comparada y el lote la vuelve histórica después, o el lote entra antes y la aceptación se rechaza.
+  const [late] = await Promise.all([
+    s.editor({ type: "handoff:accept", revision, receiptId }),
+    s.rpc.batch!({ ops: [{ op: "update", id: "card", props: { name: "Cambio" } }] }),
+  ]);
+  if (!late.ok) assert.match(late.error!, /cambió/);
+  const after = (await s.editor({ type: "handoff:status" })).result!.receipts.find((r) => r.id === receiptId)!;
+  assert.equal(after.current, false);
+  assert.equal(after.accepted !== undefined, late.ok);
+});
+
 test("aceptación: reinicio del servidor no recupera vigencia; otro documento no ve los recibos", async (t) => {
   const s = await setup(t);
   const contextId = await context(s);
   await s.cli({ contextId, reference: true, viewportWidth: 40 });
-  await s.cli({ contextId, receipt: s.receipt({ status: "different", score: 0.5, failedRegions: [] }) });
+  await s.cli({ contextId, receipt: s.receipt({ status: "different", score: 50, different: 400 }) });
   await s.store.flush();
   const restarted = new DocStore(s.store.dir);
   await restarted.init();
   await restarted.activate(s.store.active);
-  const messages = createHandoffMessages({ store: restarted, receipts: s.receipts, changed: () => {} });
+  const messages = createHandoffMessages({ store: restarted, receipts: s.receipts, changed: () => {}, exclusive: createDocLocks(), viewDocOf: () => restarted.active });
   const replies: { result?: HandoffStatus }[] = [];
   const ws = { OPEN: 1, readyState: 1, send: (d: string) => replies.push(JSON.parse(d)) } as never;
   await messages(ws, { type: "handoff:status", ref: "r", docId: restarted.active, frameId: "card" });

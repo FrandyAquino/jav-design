@@ -204,6 +204,9 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
   const control = await check("control", "match", base, await app.capture(dist, card, 384));
   await timed("recorrido de entrega", async () => {
     await editor.page.evaluate(`[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+    // El destino lo confirma la persona: sin pulsar «Entregar», Dev no muestra recorrido.
+    assert.equal(await editor.page.evaluate<boolean>(`!!document.querySelector('[data-jav-handoff-flow]')`), false);
+    await click(editor, "[data-jav-handoff-pick]");
     await panel("referencia-autorizada", { context: "done", implementation: "waiting", visual: "waiting", behavior: "unchecked", acceptance: "waiting" });
   });
   await timed("repetir control", async () => {
@@ -237,7 +240,31 @@ async function run(editor: Session, app: NonNullable<typeof browser>) {
   assert.ok(!results.some(r => r.status === "different" && r.buildId === correction.buildId));
   assert.equal(correction.revision, control.revision);
   await timed("recibo y aceptación", async () => {
-    assert.equal((await submit("corregido", base, correction)).status, "recorded");
+    // Consumidor equivocado: la herramienta MCP del modelo descarta `receipt` (no está en su esquema) y no registra nada.
+    const viaModel = await tool<Record<string, unknown>>("jav_get_design_context", { contextId: card.contextId, check: true, receipt: { status: "match" } });
+    assert.equal(viaModel.status, "current");
+    assert.equal("receiptId" in viaModel, false);
+    report.receipts.push({ name: "modelo-mcp", status: "ignorado", result: viaModel });
+    // El comando real de la CLI compara y envía el recibo por su canal firmado.
+    const files = join(tmp, "cli-compare");
+    await mkdir(files);
+    await writeFile(join(files, "pantalla.png"), fixed.image);
+    await writeFile(join(files, "medidas.json"), JSON.stringify(fixed.manifest));
+    const run = (args: string[], signal?: AbortSignal) => promisify(execFile)(process.execPath, [join(ROOT, "bin/jav.mjs"), "handoff", ...args], {
+      cwd: files, env: { HOME: tmp, PATH: process.env.PATH, JAV_PRIVATE_DIR: join(editor.docsDir, "../private") }, timeout: 60_000, signal,
+    });
+    // Cancelar antes de empezar no deja recibo.
+    const before = report.receipts.length;
+    const aborted = new AbortController();
+    aborted.abort();
+    await assert.rejects(run(["compare", card.contextId, "384", "pantalla.png", "medidas.json", join(files, "cancelado")], aborted.signal));
+    assert.equal(report.receipts.length, before);
+    const { stdout } = await run(["compare", card.contextId, "384", "pantalla.png", "medidas.json", join(files, "resultado-384")]);
+    const cli = JSON.parse(stdout) as { status: string; exitCode: number; receipt: { status: string; id?: string } };
+    report.receipts.push({ name: "cli-compare", status: cli.status, result: cli.receipt });
+    assert.equal(cli.status, "match");
+    assert.equal(cli.exitCode, 0);
+    assert.equal(cli.receipt.status, "recorded", JSON.stringify(cli.receipt));
     await panel("coincide", { visual: "done", acceptance: "waiting" });
     // Aceptación humana con teclado en el editor; ni el MCP ni la CLI pueden aceptar.
     await editor.page.evaluate(`document.querySelector('[data-jav-handoff-flow] .jav-btn-primary').focus()`);

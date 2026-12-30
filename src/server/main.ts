@@ -446,6 +446,7 @@ const homeSystems = createHomeSystemMessages({ store, libraries, exclusive: docL
 const onEditorMessage = createEditorMessageHandler({ hub, rpc: baseRpc, teams: teamsRpc, store, agents, launcher, skills: skillStore, checkpoints, web: webRpc, assets, assetSettings, documents, versions, apiProfiles, share: shareRpc, plugins, branches, registries, capture: captureMessages, mcpRegistration, homeSystems, handoff: createHandoffMessages({
   store, receipts: handoffReceipts, contexts: handoffContextsOf(baseRpc),
   changed: docId => hub.broadcast({ type: "handoff:changed", docId }),
+  exclusive: docLocks, viewDocOf: ws => hub.visibleDocOf(ws),
 }) });
 
 store.on("activity", (entry) => { if (entry.docId === store.active) hub.broadcast({ type: "activity", entry: hub.activityActors.attach(entry) }); });

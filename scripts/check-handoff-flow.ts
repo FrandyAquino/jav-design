@@ -61,6 +61,7 @@ try {
   await click(s, '[data-page-id="screens"]');
   await click(s, '[data-layer-id="card"]');
   await js(s, `[...document.querySelectorAll('[role="tab"]')].find(t => t.textContent.trim() === 'Dev')?.click()`);
+  await click(s, "[data-jav-handoff-pick]");
   await until(() => s.page.evaluate<boolean>(`!!document.querySelector('[data-jav-handoff-flow] ol')`), 15_000);
   await expectTone(s, "implementation", "waiting", "sin contexto: espera implementación, sin éxito genérico");
   checks.push({ name: "texto de espera visible", ok: /Esperando implementación externa/.test(await flowText(s)) });
@@ -79,7 +80,7 @@ try {
   const failed = ref.reference.regions.slice(0, 2).map((r) => r.name);
   await assert.rejects(reader.call("getDesignContext", { contextId: context.contextId, receipt: { status: "match", viewportWidth: 384, referenceSha256: "0".repeat(64) } }), /referencia autorizada/);
   checks.push({ name: "recibo sin referencia servida rechazado", ok: true });
-  const fixtureReceipt = { status: "different", viewportWidth: 384, referenceSha256: refSha, actualSha256: "a".repeat(64), score: 0.962, regions: { checked: ref.reference.regions.length, failed: failed.length }, failedRegions: failed };
+  const fixtureReceipt = { status: "different", viewportWidth: 384, referenceSha256: refSha, actualSha256: "a".repeat(64), score: 96.2, pixels: 87552, different: 3327, regions: { checked: ref.reference.regions.length, failed: failed.length }, failedRegions: failed, overflow: false, clipped: false };
   await reader.call("getDesignContext", { contextId: context.contextId, receipt: fixtureReceipt });
   await expectTone(s, "visual", "warning", "comparación con diferencias");
   await expectTone(s, "behavior", "unchecked", "comportamiento sin comprobar");
@@ -112,7 +113,7 @@ try {
   const ref2 = reader.call("getDesignContext", { contextId: again.contextId, reference: true, viewportWidth: 384 }) as Promise<{ image: string }>;
   await click(s, "[data-handoff-allow]");
   const sha2 = createHash("sha256").update(Buffer.from((await ref2).image, "base64")).digest("hex");
-  await reader.call("getDesignContext", { contextId: again.contextId, receipt: { status: "match", viewportWidth: 384, referenceSha256: sha2, score: 1 } });
+  await reader.call("getDesignContext", { contextId: again.contextId, receipt: { status: "match", viewportWidth: 384, referenceSha256: sha2, actualSha256: "b".repeat(64), score: 100, pixels: 87552, different: 0, regions: { checked: 5, failed: 0 }, overflow: false, clipped: false } });
   await expectTone(s, "visual", "done", "comparación vigente coincide");
   await s.page.evaluate(`(() => { window.__u3 = document.querySelector('${accept}'); })()`);
   await s.rpc("batch", { ops: [{ op: "update", id: "card", props: { name: "Otra vez" } }] });

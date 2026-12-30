@@ -10,7 +10,7 @@ import { codeConnectProblem, type CodeConnectDef } from "../../core/model/codeCo
 import { findResolved } from "../../core/render/resolve.ts";
 import { responsiveRoot, profileAt } from "../../core/model/responsive.ts";
 import { projectedFrame } from "../../core/handoff/designContext.ts";
-import { RECEIPT_LIMITS, ReceiptInputSchema, type ContextSummary } from "../../core/handoff/receipts.ts";
+import { RECEIPT_LIMITS, ReceiptInputSchema, receiptProblem, type ContextSummary } from "../../core/handoff/receipts.ts";
 import type { ReceiptStore } from "../handoff/receiptStore.ts";
 import type { JavDocument, JavNode } from "../../core/model/types.ts";
 import type { IconResolver } from "../../core/render/iconSets.ts";
@@ -317,6 +317,8 @@ export function createDesignContext({ store, bridge, guards, options, exclusive,
       if (!receipts) throw Error("Este servidor no registra comparaciones.");
       if (!ticket.referenceGranted || ticket.served?.get(input.referenceSha256) !== input.viewportWidth)
         throw Error("La comparación no corresponde a una referencia autorizada de este contexto.");
+      const incoherent = receiptProblem(input);
+      if (incoherent) throw Error(incoherent);
       if (input.failedRegions?.some((name) => !ticket.regions?.has(name)))
         throw Error("La comparación cita capas que no se midieron.");
       const { referenceSha256, actualSha256, ...summary } = input;

@@ -465,6 +465,12 @@ export class EditorHub {
     return this.sendDoc(ws, true);
   }
 
+  /** Documento visible en la ventana de este socket (sin Inicio), para acciones humanas ligadas a la ventana. */
+  visibleDocOf(ws: WebSocket): string | undefined {
+    const view = this.views.get(ws);
+    return view && !view.home ? view.docId : undefined;
+  }
+
   /** El plan de imágenes se calculó sobre el árbol de esa revisión de la ventana de origen. */
   matchesPenTarget(ws: WebSocket, docId: string, page: string, revision?: number) {
     const view = this.views.get(ws);

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DESIGN_THRESHOLDS } from "./pixelDiff.ts";
 
 /**
  * Recibos de entrega (U3 · KTD9): resumen acotado de una comparación visual hecha por la utilidad local autorizada.
@@ -29,7 +30,8 @@ export const ReceiptInputSchema = z.strictObject({
   viewportWidth: z.int().min(1).max(4000),
   referenceSha256: hex,
   actualSha256: hex.optional(),
-  score: z.number().min(0).max(1).optional(),
+  /** Porcentaje de píxeles dentro de tolerancia (0–100), como `compareDesign`. */
+  score: z.number().min(0).max(100).optional(),
   different: count.optional(),
   pixels: count.optional(),
   regions: z.strictObject({ checked: z.int().min(0).max(256), failed: z.int().min(0).max(256) }).optional(),
@@ -53,7 +55,8 @@ export const ReceiptSchema = z.strictObject({
   viewportWidth: z.int().min(1).max(4000),
   /** Referencia opaca del informe: huella del PNG medido (o de la referencia si no hubo imagen comparable). */
   artifact: hex,
-  score: z.number().min(0).max(1).optional(),
+  /** Porcentaje de píxeles dentro de tolerancia (0–100), como `compareDesign`. */
+  score: z.number().min(0).max(100).optional(),
   different: count.optional(),
   pixels: count.optional(),
   regions: z.strictObject({ checked: z.int().min(0).max(256), failed: z.int().min(0).max(256) }).optional(),
@@ -64,6 +67,25 @@ export const ReceiptSchema = z.strictObject({
   accepted: z.strictObject({ at: z.number().int().nonnegative(), withDifferences: z.boolean() }).optional(),
 });
 export type HandoffReceipt = z.infer<typeof ReceiptSchema>;
+
+/**
+ * Coherencia del recibo (el servidor no confía en el estado declarado). `match` exige una imagen medida, el 100 %
+ * de píxeles, regiones comprobadas sin fallos y sin desbordamiento ni recorte. `different` exige la imagen y las
+ * cifras y al menos un motivo. El resto no se acepta nunca y solo se registra como historia.
+ */
+export function receiptProblem(r: ReceiptInput): string | undefined {
+  if (r.regions && r.regions.failed > r.regions.checked) return "Hay más capas con fallos que capas comprobadas.";
+  if (r.different !== undefined && r.pixels !== undefined && r.different > r.pixels) return "Hay más píxeles distintos que píxeles comparados.";
+  if (r.failedRegions && r.regions && r.failedRegions.length !== Math.min(r.regions.failed, RECEIPT_LIMITS.failedRegions))
+    return "Las capas citadas no coinciden con las que fallan.";
+  if (!isAcceptable(r.status)) return undefined;
+  if (!r.actualSha256 || r.score === undefined || !r.pixels || r.different === undefined || !r.regions || r.overflow === undefined || r.clipped === undefined)
+    return "La comparación está incompleta.";
+  const clean = r.score >= DESIGN_THRESHOLDS.minScore && r.different === 0 && r.regions.failed === 0 && !r.overflow && !r.clipped;
+  if (r.status === "match" && !clean) return "La comparación declara coincidencia con diferencias medidas.";
+  if (r.status === "different" && clean) return "La comparación declara diferencias sin ninguna medida que las respalde.";
+  return undefined;
+}
 
 /** Solo una comparación completa puede aceptarla una persona; el resto no acredita nada. */
 export const isAcceptable = (status: ReceiptStatus) => status === "match" || status === "different";
