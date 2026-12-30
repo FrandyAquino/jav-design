@@ -68,6 +68,9 @@ export default function SemanticsSection({ ids: selected }: { ids: readonly stri
               write(altPatch(mode, "")!);
             }}
           />
+          {altMode === "described" && state.altMode !== "described" && (
+            <p role="status" className="text-[11px] leading-snug text-muted">Escribe la descripción y pulsa Intro. Hasta entonces no cambia nada.</p>
+          )}
           {altMode === "described" && (
             <TextInput
               aria-label="Texto alternativo"
