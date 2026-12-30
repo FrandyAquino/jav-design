@@ -118,7 +118,7 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
     },
     "prototype-overview": {
       about: "U7: resumen del flujo con enlaces rotos/ocultos, localizar por teclado, capacidades por salida, claro/oscuro y 320 px, cero ops",
-      timeout: 60000,
+      timeout: 90000,
       run: async (p) => {
         const name = "prototype-overview", id = await seed(p);
         await rpc("batch", { docId: id, ops: [
@@ -126,37 +126,51 @@ export function statesSprint9Prototype(ctx: S8Ctx): Record<string, S8State> {
           { op: "insert", node: { id: "proto-orphan", name: "Suelto", type: "frame", x: 2800, width: 300, height: 200 } },
         ] });
         await rpc("setPrototypeLinks", { docId: id, id: "proto-a", links: [{ trigger: "click", action: "navigate", targetId: "proto-b" }] });
-        // Enlaces que el editor ya no podría escribir: un destino que se borra y otro que se oculta después.
+        // Un enlace válido al escribirlo cuyo destino se oculta después: el editor ya no podría crearlo.
         await rpc("setPrototypeLinks", { docId: id, id: "proto-hover", links: [{ trigger: "hover", action: "navigate", targetId: "proto-orphan" }] });
         await rpc("batch", { docId: id, ops: [{ op: "update", id: "proto-orphan", props: { visible: false } }] });
         await rpc("batch", { docId: id, ops: [{ op: "insert", node: { id: "proto-orphan2", name: "Suelto", type: "frame", x: 3200, width: 300, height: 200 } }] });
-        await p.wait(300); await ctx.takeOps(p);
-        await p.tab("Diseño"); await p.click('[data-layer-id="proto-a"]'); await openInspector(p); await p.wait(500);
-        const text = () => p.eval<string>(`document.querySelector('[aria-label="Flujo del prototipo"]')?.textContent ?? ''`);
-        const flow = await text();
+        // La recarga del arnés a veces deja «Sin documento»: se abre el fixture de forma explícita.
+        await rpc("openDocument", { id }); await p.wait(900); await ctx.takeOps(p);
+        const flowText = () => p.eval<string>(`document.querySelector('[aria-label="Flujo del prototipo"]')?.textContent ?? ''`);
+        const isDark = () => p.eval<boolean>(`(()=>{const m=getComputedStyle(document.body).backgroundColor.match(/\\d+/g)?.map(Number)??[0,0,0];return m[0]+m[1]+m[2]<384;})()`);
+        async function theme(dark: boolean) {
+          for (let i = 0; i < 3 && await isDark() !== dark; i++) { await p.eval(`document.querySelector('[data-jav-theme-toggle]')?.click()`); await p.wait(700); }
+          expect(name, await isDark() === dark, `tema ${dark ? "oscuro" : "claro"} aplicado`);
+        }
+        async function openFlow(layer: string) {
+          await p.click(`[data-layer-id="${layer}"]`); await p.wait(400);
+          // El botón queda bajo el pliegue del inspector: se activa sin depender de coordenadas.
+          await p.eval(`(()=>{const b=[...document.querySelectorAll('aside[aria-label="Panel derecho"] button[aria-expanded]')].find(b=>b.textContent.trim()==='Prototipo');if(b.getAttribute('aria-expanded')!=='true')b.click();})()`);
+          await p.wait(600);
+          await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(150);
+        }
+        await theme(false); await p.tab("Diseño"); await openFlow("proto-a");
+        const flow = await flowText();
         expect(name, flow.includes("Inicio:") && flow.includes("1 enlace no funciona") && flow.includes("El destino está oculto"), "explica el destino oculto");
         expect(name, flow.includes("Sin camino desde el inicio") && flow.includes("Suelto"), "lista frames sin camino");
         await p.eval(`document.querySelector('aside[aria-label="Panel derecho"] details summary')?.click()`); await p.wait(150);
-        expect(name, await p.eval<boolean>(`(()=>{const t=document.querySelector('aside[aria-label="Panel derecho"] details')?.textContent??'';return t.includes('HTML interactivo')&&t.includes('React + Tailwind')&&t.includes('Sitio estático')&&t.includes('Solo «Jugar»');})()`), "capacidades por salida");
-        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]').scrollIntoView({block:'start'})`); await p.wait(120);
+        expect(name, await p.eval<boolean>(`(()=>{const t=document.querySelector('aside[aria-label="Panel derecho"] details')?.textContent??'';return t.includes('HTML interactivo')&&t.includes('React + Tailwind')&&t.includes('Sitio estático')&&t.includes('Enlaces del prototipo');})()`), "capacidades por salida");
+        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]').scrollIntoView({block:'start'})`); await p.wait(150);
         await shotAs(p, `${name}-light`);
-        // Teclado: Enter en «Ir» localiza el destino sin editar.
+        // Teclado: foco visible y Enter real (con texto) sobre «Ir» localiza el destino sin editar.
         await p.eval(`document.querySelector('button[aria-label="Ir al destino Destino"]').focus()`);
-        expect(name, await p.eval<boolean>(`getComputedStyle(document.activeElement).outlineStyle!=='none'`), "foco visible con --focus-outline");
-        await p.key("Enter", "Enter", 13); await p.wait(300);
-        expect(name, JSON.stringify((await rpc<{ selection: string[] }>("getState", { docId: id })).selection) === '["proto-b"]', "Ir selecciona el destino");
-        await p.click('[data-layer-id="proto-a"]'); await p.wait(300);
-        await p.eval(`[...document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')==='Cambiar a tema oscuro')?.click()`); await p.wait(250);
-        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(120);
+        expect(name, await p.eval<boolean>(`document.activeElement?.getAttribute('aria-label')==='Ir al destino Destino'&&getComputedStyle(document.activeElement).outlineStyle!=='none'`), "foco visible con --focus-outline");
+        for (const type of ["keyDown", "keyUp"]) await p.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+        await p.wait(800);
+        const sel = (await rpc<{ selection: string[] }>("getState", { docId: id })).selection;
+        expect(name, JSON.stringify(sel) === '["proto-b"]', `Ir selecciona el destino (${JSON.stringify(sel)})`);
+        await theme(true); await openFlow("proto-a");
         await shotAs(p, `${name}-dark`);
-        await p.eval(`document.querySelector('[role="separator"][aria-label="Ancho del panel derecho"]').focus()`);
-        await p.key("Home", "Home", 36); await p.wait(150);
-        await p.eval(`document.querySelector('[aria-label="Flujo del prototipo"]')?.scrollIntoView({block:'start'})`); await p.wait(120);
-        expect(name, await p.eval<boolean>(`(()=>{const s=document.querySelector('[aria-label="Flujo del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');return !!s&&s.getBoundingClientRect().right<=panel.getBoundingClientRect().right+0.5;})()`), "cabe en 320 px");
+        // 320 px es el ancho mínimo y predeterminado del panel derecho: se comprueba que nada se sale.
+        expect(name, await p.eval<boolean>(`(()=>{const s=document.querySelector('[aria-label="Flujo del prototipo"]'),panel=document.querySelector('aside[aria-label="Panel derecho"]');const r=panel.getBoundingClientRect();return !!s&&r.width<=330&&s.scrollWidth<=s.clientWidth&&s.getBoundingClientRect().right<=r.right+0.5;})()`), "cabe en el panel de 320 px");
         await shotAs(p, `${name}-narrow-dark`);
+        await theme(false); await openFlow("proto-a");
+        await shotAs(p, `${name}-narrow-light`);
         // Revisión nueva: un destino borrado aparece como inexistente sin recargar.
-        await rpc("batch", { docId: id, ops: [{ op: "delete", id: "proto-b" }] }); await p.wait(400);
-        expect(name, (await text()).includes("El destino ya no existe"), "estado obsoleto tras borrar el destino");
+        await rpc("batch", { docId: id, ops: [{ op: "delete", id: "proto-b" }] }); await p.wait(500);
+        expect(name, (await flowText()).includes("El destino ya no existe"), "estado obsoleto tras borrar el destino");
+        await shotAs(p, `${name}-stale`);
         expect(name, (await ctx.takeOps(p)).length === 0, "el resumen y localizar no emiten ops");
         notes[name] = "Fixture temporal aislado; localizar solo cambia página/selección/cámara.";
       },

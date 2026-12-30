@@ -42,7 +42,7 @@ export default function PrototypeOverview() {
   const working = overview.links.filter((l) => l.status === "ok" || l.status === "back");
   const row = (l: PrototypeOverviewLink, i: number) => <li key={`${l.sourceId}:${l.trigger}:${i}`} className="flex min-w-0 flex-col gap-0.5 py-1">
     <div className="flex min-w-0 items-center gap-1">
-      <span className="min-w-0 flex-1 truncate">{l.sourceName} · {TRIGGER[l.trigger]}{l.delayMs ? ` ${l.delayMs} ms` : ""} → {l.status === "back" ? "Volver" : l.status === "ok" ? `${l.action === "overlay" ? "Overlay " : ""}${l.targetName}` : l.targetName ?? l.targetId}</span>
+      <span className="min-w-0 flex-1 truncate">{l.sourceName} · {TRIGGER[l.trigger]}{l.delayMs ? ` ${l.delayMs} ms` : ""} → {l.status === "back" ? "Volver" : l.status === "ok" ? `${l.targetName}${l.action === "overlay" ? " (overlay)" : ""}` : l.targetName ?? l.targetId}</span>
       {l.status === "ok" && <button className={btn} aria-label={`Ir al destino ${l.targetName}`} onClick={() => locateLayer(docId, l.targetId!, true)}>Ir</button>}
       {l.status !== "ok" && l.status !== "back" && <button className={btn} aria-label={`Seleccionar el origen ${l.sourceName}`} onClick={() => locateLayer(docId, l.sourceId, false)}>Origen</button>}
     </div>
