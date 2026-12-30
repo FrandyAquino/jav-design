@@ -2,14 +2,14 @@
 
 Estado al 29 de diciembre de 2026, 23:39 UTC. Este registro distingue pruebas locales de aprobación para integrar. El plan autoritativo es `2026-12-29-1909-feat-product-14-plan.md`.
 
-U15 está integrado mediante PR19 (merge f3c0aa33d9bd38789644ac23ef5237e561f3ed1f). U13 está integrado mediante PR20 (merge c390af2d). El resto de la ola A sigue en corrección/verificación. U7 comienza desde ese merge porque su dependencia U15 ya está completa; las demás dependencias permanecen iguales.
+U15 está integrado mediante PR19 (merge f3c0aa33d9bd38789644ac23ef5237e561f3ed1f). U13 está integrado mediante PR20 (merge c390af2d). U4 está integrado mediante PR21 (merge 1e7d84c7), y U16 mediante PR22 (merge 5403db71). El resto de la ola A sigue en corrección/verificación. U7 comienza desde ese merge porque su dependencia U15 ya está completa; las demás dependencias permanecen iguales.
 
 | Unidad | Cabeza evaluada | Evidencia y bloqueo actual |
 |---|---|---|
 | U15, encuadre de prototipo | d0882f5e4a4c95f6f7954c827e963b5ca1bda890 | PR https://github.com/ImRLopezAG/jav-design/pull/19 integrado. Revisión independiente sin hallazgos. Suite local 6529/6529, cero fallos/omisiones. QA 138/138. Fallo inicial de CI en conexión smoke-mcp no reproducido: cuatro corridas locales pasan (Inicio/editor y fuentes offline). Se relanzaron checks fallidos sin cambios de código; los cinco checks, incluido Required CI, pasaron antes del merge. |
-| U16, atribución tipada | c45755b86853b47da3846def352cecfd1c69f226 | PR https://github.com/ImRLopezAG/jav-design/pull/22 en borrador. Origen inmutable por operación y filtros tipados corregidos. Revisión independiente sin hallazgos, 37 pruebas focalizadas pasan. Suite completa en curso; no integrado. |
-| U2, descubrimiento | 6c567010660e5f3be9f26b3e0805bb455c2442fc | PR https://github.com/ImRLopezAG/jav-design/pull/23 en borrador. Revisión nueva requiere foco y contraste del botón «Ver en Todas», y comprobar PageRow real en el arnés en lugar de comparar URL. Opus corrige. Cabeza anterior d07b21c pasó 6533/6533. |
-| U4, auditoría accionable | 4b5c920f93c05c213cdeafe55c34ca2bccb63317 | PR https://github.com/ImRLopezAG/jav-design/pull/21. Producto d026bbd pasó 6534/6534, cero omisiones/fallos, 324,9 s; revisión sin hallazgos. Delta final solo espera montaje y transición de tema en capturas; dos corridas verdes y recheck independiente sin hallazgos. CI y suite de cabeza final pendientes. |
+| U16, atribución tipada | a67755a8121acef793ef65da9e374e58115035f2 | PR https://github.com/ImRLopezAG/jav-design/pull/22 integrado. Producto c45755b: revisión independiente sin hallazgos, 37 pruebas focalizadas y suite 6533/6533 sin omisiones/fallos. Cabeza final elimina únicamente una línea vacía de prueba; diff íntegro comprobado, prueba focal y diff --check pasan. Cinco checks GitHub verdes. |
+| U2, descubrimiento | 3af9ff91fb6288bd943168746881cdbccacf957b | PR https://github.com/ImRLopezAG/jav-design/pull/23 en borrador. Revisión de producto sin nuevos defectos; corregidos foco/contraste/PageRow. Pendiente captura con :focus-visible antes del blur del arnés y suite final. |
+| U4, auditoría accionable | 4b5c920f93c05c213cdeafe55c34ca2bccb63317 | PR https://github.com/ImRLopezAG/jav-design/pull/21 integrado. Suite exacta final 6534/6534, cero fallos/omisiones, 211,7 s; revisión de producto y delta de capturas sin hallazgos; cinco checks GitHub verdes. |
 | U13, CLI de lectura | 814a072f556307a0dcad868165d20cd368afeef1 | PR https://github.com/ImRLopezAG/jav-design/pull/20 integrado. Suite final 6544/6544, cero fallos/omisiones, 306,5 s; revisión sin bloqueantes y cinco checks GitHub verdes antes de merge. Gzip inicial 664908 B. |
 
 ## Verificación y decisiones de ejecución
@@ -36,3 +36,9 @@ No hay decisiones pendientes exclusivas del propietario en esta fase. Los bloque
 U7 delegado a Opus 5.5 con esfuerzo bajo, en worktree separado desde f3c0aa33. Posee el catálogo puro compartido de capacidades de exportación que U1 y U12 consumirán después. Máximo de cinco implementadores activos conservado.
 
 Evidencia adicional: suite U4 producto `/tmp/jav-product-14-u4-final-full.log`; capturas finales `/Users/imrlopez/dev/t3/jav-design/t3-ac73b420-e15640be15f467d0/.factory/shots/20261229-235740/`; suite U16 en curso `/tmp/jav-product-14-b2-full.log`. La observación de reintento WebSocket en el arnés offline no acredita recuperación automática y se conserva como limitación ajena al delta de U4.
+
+## Dependencias desbloqueadas
+
+- U7, PR https://github.com/ImRLopezAG/jav-design/pull/24: cabeza 86c769ef291ea2224be3d4c39c10426f371fd131 pasó 6537/6537, cero omisiones/fallos, 219,4 s (`/tmp/jav-product-14-u7-full.log`). Revisión exige fuentes por defecto, expansión efectiva de instancias, Code Connect, alcance de análisis y reachability truncado honestos, más contraste. Opus corrige.
+- U8 se inició desde 1e7d84c7 tras integrar U4. U5 se inició desde 5403db71 tras integrar U16. Se adelantan respecto a las olas nominales porque sus dependencias y archivos están libres; no se espera a U1 para U5 ni a U12 para U8. U1 sigue esperando el catálogo corregido de U7.
+- Todas las unidades siguen limitadas a cinco trabajadores simultáneos. La suite de integración conjunta de ola A se hará después de integrar U2; hasta entonces no se declara completa esa ola.
