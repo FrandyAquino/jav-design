@@ -278,3 +278,5 @@ U12 corrección4f2be2b añade semánticaraíces y elimina nombrescomoalt, pero a
 U11 ebd0963 revisor independiente sinbloqueadores en diffcompleto/fixfinal,53focalizadas/typecheck/diffcheck pasan. Padre vio captura de retiradaprivada y browserautor36×3; suite84762 siguefija. PR34 checks1pass3pending, nofusionado.
 
 U10 followup PR35 fusionado concinco checksverdes, reviewestática clara y6750suite exactfef77ea8; mergebd9dfc90. Padre actualizadofastforward, integraciónfinal conU11 pendiente.
+
+U12 b152ab54dd6b4e7053131ca71249ed3923ac8532 restaura fixturelegacy byteidénticoalbase (padre diffvacío confirmado), preserva altvacío legado sininferirnombre y distinguemodelo/UI unset/decorativa; raíces/props/variantes semánticas incluidas. Autor474focalizadas/types/lint163/build/bundle668949/consumercompile/4browser. Padre inspecciona darknarrowwarning. PR36 actualizado; revisiónfresh en curso, suiteencola trasU11.
