@@ -156,7 +156,7 @@ function CellBody({ cell, result, title }: { cell: CompareCell; result: CellResu
             <ul className="ml-3 list-disc">{fails.slice(0, 5).map((f) => f.kind === "fail" && <li key={f.id}>{f.name}: {f.ratio.toLocaleString("es")}:1 (mín. {f.required.toLocaleString("es")}:1)</li>)}</ul>
           </li>
         )}
-        {unknown.length > 0 && <li className="text-muted">No evaluable: {unknown.length} {unknown.length === 1 ? "texto" : "textos"} ({unknown[0]!.kind === "unknown" ? unknown[0]!.reason : ""}{unknown.length > 1 ? "…" : ""}).</li>}
+        {unknown.length > 0 && <li className="text-muted">No evaluable: {unknown.length} {unknown.length === 1 ? "texto" : "textos"} ({[...new Set(unknown.map((f) => (f.kind === "unknown" ? f.reason : "")))].join("; ")}).</li>}
         {result.contrastSkipped > 0 && <li className="text-muted">Contraste no evaluado en {result.contrastSkipped} textos más (tope de {COMPARE_LIMITS.maxContrastSamples}).</li>}
         {result.fontFallbacks.length > 0 && <li className="text-muted">Fuente no cargada, medida con la reserva (fidelidad desconocida): {result.fontFallbacks.join(", ")}.</li>}
         {result.imagesOmitted > 0 && <li className="text-muted">{result.imagesOmitted} {result.imagesOmitted === 1 ? "imagen omitida" : "imágenes omitidas"} para no hacer peticiones nuevas.</li>}

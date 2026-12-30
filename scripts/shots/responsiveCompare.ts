@@ -14,6 +14,7 @@ export function compareFixture(): JavDocument {
   doc.variables = {
     tinta: { type: 'color', value: '#111827', axis: 'modo', values: { oscuro: '#2a2a2a' } },
     fondo: { type: 'color', value: '#ffffff', axis: 'modo', values: { oscuro: '#1c1c1c' } },
+    peso: { type: 'number', value: 400, axis: 'modo', values: { oscuro: 900 } },
   };
   doc.pages[0]!.children = [
     { id: 'c-web', type: 'frame', name: 'Landing responsive', x: 0, y: 0, responsive: { enabled: true }, width: 1440, height: 'hug', layout: 'vertical', gap: 24, padding: 48, fill: '$fondo',
@@ -25,6 +26,12 @@ export function compareFixture(): JavDocument {
         // Negro al 10 %: sin modelar la opacidad daría 21:1; debe salir no evaluable.
         { id: 'c-faded', type: 'text', name: 'Texto tenue', text: 'Casi invisible', fontSize: 16, color: '#000000', opacity: 0.1, fontFamily: 'Arial' },
         // Fuente que el lienzo no ha usado (oculta en Desktop): la comparación no debe pedirla.
+        // Imagen (omitida al comparar) con blanco detrás: el texto negro encima no puede darse por bueno.
+        { id: 'c-imgbox', type: 'frame', name: 'Caja con imagen', width: 300, height: 'hug', padding: 8, fill: [{ type: 'image', src: '/u6-fondo.png' }, { type: 'solid', color: '#ffffff' }] as never,
+          children: [{ id: 'c-imgtext', type: 'text', name: 'Sobre imagen', text: 'Sobre imagen', fontSize: 16, color: '#000000', fontFamily: 'Arial' }] },
+        // Solo en Móvil: peso variable por modo de una familia web y texto en trazado con otra familia no usada.
+        { id: 'c-weight', type: 'text', name: 'Peso variable', text: 'Peso por modo', fontSize: 18, color: '$tinta', fontFamily: 'Roboto', fontWeight: '$peso', visible: false, breakpoints: { mobile: { visible: true } } },
+        { id: 'c-pathbox', type: 'frame', name: 'Caja trazado', width: 300, height: 60, visible: false, breakpoints: { mobile: { visible: true } }, children: [{ id: 'c-path', type: 'path', name: 'Texto en trazado', width: 300, height: 60, paths: [{ points: [{ x: 0, y: 50 }, { x: 150, y: 5 }, { x: 300, y: 50 }] }], viewBox: [0, 0, 300, 60], pathText: { text: 'Curva Pacifico', size: 18, font: 'Pacifico', color: '#0f172a', offset: 0 } }] },
         { id: 'c-font', type: 'text', name: 'Fuente nueva', text: 'Ωmega Lobster', fontSize: 20, color: '$tinta', fontFamily: 'Lobster', visible: false, breakpoints: { mobile: { visible: true } } },
       ] },
     { id: 'c-fixed', type: 'frame', name: 'Pantalla fija', x: 1600, y: 0, width: 1200, height: 600, fill: '#f1f5f9', layout: 'vertical', padding: 40,
@@ -70,12 +77,24 @@ export function statesResponsiveCompare(ctx: S8Ctx): Record<string, S8State> {
       expect(name, /Desktop · 1440 px · Claro[\s\S]*?Contraste AA: \d+ textos? evaluados? sin fallos/.test(body), 'light mode passes');
       const fadedCard = await p.eval<string>(`[...document.querySelectorAll('${dialog} section')].find(s => s.getAttribute('aria-label') === 'Desktop · 1440 px · Claro')?.textContent ?? ''`);
       expect(name, /No evaluable: \d+ textos? \(opacidad/.test(fadedCard) && !/Texto tenue/.test(fadedCard.split('No evaluable')[0] ?? ''), `opacity text is not evaluable, not a pass: ${fadedCard.slice(0, 300)}`);
-      expect(name, /Móvil · 390 px · Claro[\s\S]*Fuente no cargada, medida con la reserva \(fidelidad desconocida\): Lobster/.test(body), 'unused font falls back explicitly');
+      expect(name, /Móvil · 390 px · Claro[\s\S]*Fuente no cargada, medida con la reserva \(fidelidad desconocida\): [^.]*Lobster/.test(body), 'unused font falls back explicitly');
       expect(name, !fadedCard.includes('Lobster'), 'hidden text at Desktop is not reported as a fallback');
+      expect(name, /fondo de imagen omitido/.test(fadedCard) && !/Sobre imagen/.test(fadedCard.split('No evaluable')[0] ?? ''), 'text over omitted image is unknown, not a pass');
+      expect(name, /Móvil · 390 px · Claro[\s\S]*Fuente no cargada[^.]*Pacifico/.test(body), 'path text font gated');
       // El nombre de cada captura sale del tema real del editor, no del orden de los clics.
       const uiTheme = () => p.eval<string>(`document.body.dataset.javTheme ?? 'desconocido'`);
       await shotAs(p, `compare-responsive-${await uiTheme()}-ui`);
       await toggleTheme(p); await shotAs(p, `compare-responsive-${await uiTheme()}-ui`); await toggleTheme(p);
+      // Sin fuente local de reserva: las vistas que la necesitan fallan de forma segura y no piden nada.
+      await p.eval(`window.__javCompareNoLocalFallback = true; window.__u6Before = performance.getEntriesByType('resource').length`);
+      await inDialog(p, 'Volver a comparar');
+      expect(name, await waitFor(p, statusIs('Comparación (lista|parcial)')), 'no-fallback run finishes');
+      const noFallback = await p.eval<Record<string, string>>(`Object.fromEntries([...document.querySelectorAll('${dialog} section')].map(s => [s.getAttribute('aria-label'), s.textContent]))`);
+      expect(name, /No hay fuente local para la reserva/.test(noFallback['Móvil · 390 px · Claro'] ?? '') && /No hay fuente local/.test(noFallback['Móvil · 390 px · Oscuro'] ?? ''), 'mobile previews fail safely without local fallback');
+      await shotAs(p, 'compare-no-local-fallback');
+      const noFallbackRequests = await p.eval<string[]>(`performance.getEntriesByType('resource').slice(window.__u6Before).map(e => e.name).filter(n => !n.startsWith('blob:') && !n.startsWith('data:'))`);
+      expect(name, noFallbackRequests.length === 0, `no requests without local fallback ${JSON.stringify(noFallbackRequests.slice(0, 5))}`);
+      await p.eval(`delete window.__javCompareNoLocalFallback`);
       // Teclado: Escape cierra y devuelve el foco al disparador.
       await p.key('Escape', 'Escape', 27); await p.wait(600);
       const after = await p.eval<string>(`JSON.stringify({open:!!document.querySelector('${dialog}'),focus:document.activeElement?.outerHTML.slice(0,120)})`);

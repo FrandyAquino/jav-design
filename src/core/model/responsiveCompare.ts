@@ -1,7 +1,7 @@
 import type { JavDocument, JavNode } from './types.ts';
 import { RESPONSIVE_WIDTHS, type ResponsiveProfile } from './responsiveProps.ts';
 import { resolveResponsiveTree } from './responsive.ts';
-import { expandInstance } from '../render/resolve.ts';
+import { expandInstance, resolveNumber } from '../render/resolve.ts';
 import { safeFont } from '../render/style.ts';
 import { applyTheme, defaultModes } from '../render/theme.ts';
 import { compactFill, paintsOf } from './paints.ts';
@@ -72,6 +72,7 @@ export interface CellRoot {
   fontFallbacks: string[];
   /** Imágenes no `data:` que se omiten para no hacer peticiones nuevas. */
   imagesOmitted: number;
+  imageBacked: string[];
   responsive: boolean;
   /** Ancho diseñado de una raíz fija (px) o `null` si no es numérico (se mide en el DOM). */
   designedWidth: number | null;
@@ -103,35 +104,70 @@ export const FALLBACK_FONT = 'Jav Reserva';
 /** ¿Se pinta ya `family` para ese texto sin descargar nada? Lo decide el editor con `document.fonts.check`. */
 export type FontUsable = (family: string, use: { text: string; weight: number; italic: boolean }) => boolean;
 
+/** Cadenas de un dato (tabla, gráfico) para saber qué rangos Unicode se pintarán; acotado. */
+function stringsIn(value: unknown, out: string[] = [], budget = { left: 4000 }): string[] {
+  if (budget.left <= 0) return out;
+  if (typeof value === 'string') { out.push(value.slice(0, budget.left)); budget.left -= value.length; }
+  else if (typeof value === 'number') out.push(String(value));
+  else if (Array.isArray(value)) for (const item of value) stringsIn(item, out, budget);
+  else if (value && typeof value === 'object') for (const item of Object.values(value)) stringsIn(item, out, budget);
+  return out;
+}
+
+export interface GatedRoot {
+  root: JavNode;
+  fontFallbacks: string[];
+  imagesOmitted: number;
+  /** Capas cuyo relleno o imagen se omitió: un texto encima o dentro no tiene fondo conocido. */
+  imageBacked: string[];
+}
+
 /**
- * Copia sin peticiones: las familias que el navegador tendría que descargar (según `fontUsable`, con los modos
- * efectivos de cada texto) pasan a una familia inexistente, así se pinta la reserva ya cargada; las imágenes y rellenos
- * de imagen que no sean `data:` se quitan.
+ * Copia sin peticiones. Cada superficie que pinta texto (texto, tabla, texto en trazado, gráfico) se comprueba con su
+ * familia, peso y estilo efectivos en sus modos; si el navegador tendría que descargar algo, pasa a «Jav Reserva»
+ * (cara solo `local()`). El gráfico fija Inter en su SVG: si no se puede pintar ya, la vista no se monta. Las imágenes
+ * y rellenos de imagen que no sean `data:` se quitan y su capa queda marcada.
  */
-export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontUsable) {
+export function gateResources(doc: JavDocument, root: JavNode, fontUsable: FontUsable): GatedRoot {
   const fallbacks = new Set<string>();
+  const imageBacked: string[] = [];
   let imagesOmitted = 0;
   const inline = (src: unknown) => typeof src === 'string' && src.startsWith('data:image/');
+  const usable = (family: string, weights: number[], italic: boolean, text: string) =>
+    weights.every((weight) => fontUsable(family, { text, weight, italic }));
   const visit = (node: JavNode, inherited: ThemeModes): JavNode => {
     // Lo oculto no se pinta ni pide recursos: se copia tal cual y no cuenta como reserva.
     if (node.visible === false) return node;
     const modes = applyTheme(doc, inherited, node.theme);
     const out: JavNode = { ...node };
-    if (node.type === 'text') {
+    const weight = Math.round(resolveNumber(doc, node.fontWeight, 400, modes));
+    const italic = node.fontStyle === 'italic';
+    if (node.type === 'text' || node.type === 'table') {
       const family = safeFont(doc, node.fontFamily, modes);
-      const weight = typeof node.fontWeight === 'number' ? node.fontWeight : 400;
-      if (!fontUsable(family, { text: node.text ?? '', weight, italic: node.fontStyle === 'italic' })) { fallbacks.add(family); out.fontFamily = FALLBACK_FONT; }
+      const text = node.type === 'text' ? node.text ?? '' : stringsIn(node.table).join(' ');
+      const weights = node.type === 'table' && node.table?.header ? [weight, 600] : [weight];
+      if (!usable(family, weights, italic, text)) { fallbacks.add(family); out.fontFamily = FALLBACK_FONT; }
     }
-    if (node.type === 'image' && node.src !== undefined && !inline(node.src)) { imagesOmitted++; delete out.src; }
+    if (node.pathText) {
+      const family = safeFont(doc, node.pathText.font, modes);
+      if (!usable(family, [weight], italic, node.pathText.text)) { fallbacks.add(family); out.pathText = { ...node.pathText, font: FALLBACK_FONT }; }
+    }
+    if (node.chart && !usable('Inter', [400], false, stringsIn(node.chart).join(' '))) {
+      throw new Error(`El gráfico «${node.name ?? node.id}» usa Inter sin cargar; esta vista no se compara para no descargar fuentes.`);
+    }
+    let omitted = 0;
+    if (node.type === 'image' && node.src !== undefined && !inline(node.src)) { omitted++; delete out.src; }
     if (node.fill !== undefined) {
       const paints = paintsOf(node.fill);
       const kept = paints.filter((paint) => paint.type !== 'image' || inline(paint.src));
-      if (kept.length !== paints.length) { imagesOmitted += paints.length - kept.length; const fill = compactFill(kept); if (fill === null) delete out.fill; else Object.assign(out, { fill }); }
+      if (kept.length !== paints.length) { omitted += paints.length - kept.length; const fill = compactFill(kept); if (fill === null) delete out.fill; else Object.assign(out, { fill }); }
     }
+    if (omitted) { imagesOmitted += omitted; imageBacked.push(node.id); }
     if (node.children) out.children = node.children.map((child) => visit(child, modes));
     return out;
   };
-  return { root: visit(root, defaultModes(doc)), fontFallbacks: [...fallbacks].slice(0, 8), imagesOmitted };
+  const gated = visit(root, defaultModes(doc));
+  return { root: gated, fontFallbacks: [...fallbacks].slice(0, 8), imagesOmitted, imageBacked };
 }
 
 /**

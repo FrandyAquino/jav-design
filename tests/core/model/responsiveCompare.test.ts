@@ -148,3 +148,37 @@ test('miniatura acotada', () => {
   assert.equal(thumbScale(200, 100), 1);
   assert.equal(thumbScale(390, 100000), 480 / COMPARE_LIMITS.maxRasterHeight);
 });
+
+test('el gate usa la tipografía efectiva de todas las superficies: peso variable por modo, tabla, texto en trazado y gráfico', () => {
+  const doc = fixture();
+  doc.variables!.peso = { type: 'number', value: 400, axis: 'modo', values: { oscuro: 900 } } as never;
+  const src = { id: 'tip', type: 'frame', width: 400, children: [
+    { id: 'tip-t', type: 'text', text: 'Peso', fontFamily: 'Roboto', fontWeight: '$peso' },
+    { id: 'tip-p', type: 'path', width: 100, height: 20, fontWeight: 400, pathText: { text: 'Curva', size: 14, font: 'Pacifico', color: '#000', offset: 0 }, paths: [], viewBox: [0, 0, 100, 20] },
+  ] } as unknown as JavNode;
+  const seen: string[] = [];
+  const usable = (family: string, use: { weight: number }) => { seen.push(`${family}:${use.weight}`); return !(family === 'Roboto' && use.weight === 900) && family !== 'Pacifico'; };
+  const [claro, oscuro] = planComparison(doc, defaultCompareModes(doc));
+  const light = cellRoot(doc, src, claro!, usable);
+  assert.equal(light.root.children![0]!.fontFamily, 'Roboto');
+  const dark = cellRoot(doc, src, oscuro!, usable);
+  assert.ok(seen.includes('Roboto:900'));
+  assert.equal(dark.root.children![0]!.fontFamily, FALLBACK_FONT);
+  assert.equal(dark.root.children![1]!.pathText!.font, FALLBACK_FONT);
+  assert.deepEqual(dark.fontFallbacks.sort(), ['Pacifico', 'Roboto']);
+  // Una tabla con cabecera exige también el 600; un gráfico con Inter sin cargar no se monta.
+  const table = { id: 'tab', type: 'frame', width: 100, children: [{ id: 'tab-t', type: 'table', fontFamily: 'Roboto', table: { header: true, rows: [['Ω']] } }] } as unknown as JavNode;
+  const weights: number[] = [];
+  cellRoot(doc, table, claro!, (_f, use) => { weights.push(use.weight); return true; });
+  assert.deepEqual(weights, [400, 600]);
+  const chart = { id: 'gr', type: 'frame', width: 100, children: [{ id: 'gr-c', type: 'frame', chart: { type: 'bar', series: [] } }] } as unknown as JavNode;
+  assert.throws(() => cellRoot(doc, chart, claro!, (family) => family !== 'Inter'), /no se compara para no descargar fuentes/);
+});
+
+test('una capa con imagen omitida queda marcada para no dar por bueno el contraste encima', () => {
+  const doc = fixture();
+  const src = { id: 'fondo-img', type: 'frame', width: 300, fill: [{ type: 'image', src: '/u6-fondo.png' }, { type: 'solid', color: '#ffffff' }], children: [{ id: 'fondo-txt', type: 'text', text: 'Negro', color: '#000' }] } as unknown as JavNode;
+  const gated = cellRoot(doc, src, planComparison(doc, [])[0]!);
+  assert.deepEqual(gated.imageBacked, ['fondo-img']);
+  assert.equal(gated.root.fill, '#ffffff');
+});

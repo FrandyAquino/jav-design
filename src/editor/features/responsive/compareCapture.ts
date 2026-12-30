@@ -64,6 +64,9 @@ let fallbackFace: Promise<boolean> | null = null;
  * La reserva es una cara solo `local()`: si no existe, el navegador pasaría a "Inter Variable" y pediría sus archivos.
  * Se registra una vez; `false` si ninguna fuente local la satisface.
  */
+/** Sustituible en pruebas del navegador (`window.__javCompareNoLocalFallback`) para acreditar el fallo seguro. */
+const fallbackAvailable = () => ((window as { __javCompareNoLocalFallback?: boolean }).__javCompareNoLocalFallback ? Promise.resolve(false) : ensureFallbackFace());
+
 export function ensureFallbackFace(): Promise<boolean> {
   fallbackFace ??= (async () => {
     const face = new FontFace(FALLBACK_FONT, "local('Arial'), local('Helvetica Neue'), local('Helvetica'), local('Liberation Sans'), local('DejaVu Sans'), local('Noto Sans'), local('Segoe UI')");
@@ -87,10 +90,11 @@ const overlaps = (a: DOMRect, b: DOMRect) => Math.min(a.right, b.right) - Math.m
  * Fondos de la capa hacia la raíz y, si algo compone de una forma que la cuenta no modela (opacidad, fusión, filtro,
  * capa de pintura no sólida o una hermana que se solapa con el texto en algún nivel), el motivo para no evaluar.
  */
-function backgroundsOf(el: HTMLElement, stop: HTMLElement): { backgrounds: (string | null)[]; unsupported?: string } {
+function backgroundsOf(el: HTMLElement, stop: HTMLElement, imageBacked: ReadonlySet<string>): { backgrounds: (string | null)[]; unsupported?: string } {
   const out: (string | null)[] = [];
   const box = el.getBoundingClientRect();
   for (let node: HTMLElement | null = el; node; node = node === stop ? null : node.parentElement) {
+    if (node.dataset.javId && imageBacked.has(node.dataset.javId)) return { backgrounds: out, unsupported: "fondo de imagen omitido en la comparación" };
     const cs = getComputedStyle(node);
     if (composited(cs)) return { backgrounds: out, unsupported: "opacidad, fusión o filtro en la capa o un antepasado" };
     for (const paint of node.querySelectorAll<HTMLElement>(":scope > [data-jav-paint]")) {
@@ -109,7 +113,7 @@ function backgroundsOf(el: HTMLElement, stop: HTMLElement): { backgrounds: (stri
   return { backgrounds: out.reverse() };
 }
 
-function measure(rootEl: HTMLElement, root: JavNode) {
+function measure(rootEl: HTMLElement, root: JavNode, imageBacked: ReadonlySet<string>) {
   const names = namesOf(root);
   const box = rootEl.getBoundingClientRect();
   const all = rootEl.querySelectorAll<HTMLElement>("[data-jav-id]");
@@ -130,7 +134,7 @@ function measure(rootEl: HTMLElement, root: JavNode) {
     if (cs.visibility === "hidden" || !el.textContent?.trim()) continue;
     if (samples >= COMPARE_LIMITS.maxContrastSamples || contrast.length >= COMPARE_LIMITS.maxFindings) { skipped++; continue; }
     samples++;
-    const sample: ContrastSample = { ...who, color: cs.backgroundClip === "text" ? "" : cs.color, fontSize: parseFloat(cs.fontSize) || 16, fontWeight: Number(cs.fontWeight) || 400, ...backgroundsOf(el, rootEl) };
+    const sample: ContrastSample = { ...who, color: cs.backgroundClip === "text" ? "" : cs.color, fontSize: parseFloat(cs.fontSize) || 16, fontWeight: Number(cs.fontWeight) || 400, ...backgroundsOf(el, rootEl, imageBacked) };
     const finding = evaluateContrast(sample);
     if (finding) contrast.push(finding);
     else checked++;
@@ -145,16 +149,18 @@ function measure(rootEl: HTMLElement, root: JavNode) {
 export async function captureCell(doc: JavDocument, pageId: string, pageName: string, source: JavNode, cell: CompareCell, signal: AbortSignal): Promise<CellResult> {
   const started = performance.now();
   const plan = cellRoot(doc, source, cell, fontUsableIn(doc));
-  const localFallback = plan.fontFallbacks.length ? await ensureFallbackFace() : true;
+  // Sin cara local, el navegador seguiría por "Inter Variable" y podría pedir subconjuntos: la vista no se monta.
+  if (plan.fontFallbacks.length && !(await fallbackAvailable())) {
+    throw new Error(`No hay fuente local para la reserva de ${plan.fontFallbacks.join(", ")}; esta vista no se compara para no descargar fuentes.`);
+  }
   signal.throwIfAborted();
   return withStage(pageId, pageName, async (world) => {
     const el = world.querySelector<HTMLElement>(`:scope > [data-jav-id="${CSS.escape(plan.root.id)}"]`);
     if (!el) throw new Error("La raíz no llegó a montarse.");
     const warnings: string[] = ["Miniatura con fuentes del sistema: no se incrustan ni descargan fuentes. La medición usa las ya cargadas."];
-    if (!localFallback) warnings.push("No hay fuente local para la reserva: el navegador puede usar la del editor.");
     if (!(await waitForIcons(el, 2000))) warnings.push("Algunos iconos no cargaron a tiempo.");
     signal.throwIfAborted();
-    const m = measure(el, plan.root);
+    const m = measure(el, plan.root, new Set(plan.imageBacked));
     const overflow = classifyOverflow(m.width, cell.width, m.boxes, plan.viewportClip);
     const height = Math.min(m.height, COMPARE_LIMITS.maxRasterHeight);
     const scale = thumbScale(m.width, m.height);
