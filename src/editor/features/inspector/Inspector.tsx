@@ -58,6 +58,7 @@ const TextSection = lazy(() => import("./TextSection.tsx"));
 const CodePanel = lazy(() => import("../code/CodePanel.tsx"));
 const PathTextSection = lazy(() => import("../drawing/PathTextSection.tsx"));
 const DataSection = lazy(() => import("../data/DataSection.tsx"));
+const SemanticsSection = lazy(() => import("./SemanticsSection.tsx"));
 const DevPanel = lazy(() => import('../handoff/DevPanel.tsx'));
 
 export function Inspector() {
@@ -262,6 +263,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
   const vector = isShape(node.type);
   const themable = isFrame || isGroup || source?.type === "instance";
   // U10: el recibo solo se carga si la capa está en un frame importado con recibo.
+  const semanticIds = useMemo(() => [id], [id]);
   const hasReceipt = useMemo(() => !insideInstance && receiptRootOf(doc, id) !== null, [doc, id, insideInstance]);
 
   if (responsivePreview?.docId===docId && responsiveRoot(doc,id)?.id===responsivePreview.rootId) return <Suspense fallback={null}><ResponsiveSection id={id}/></Suspense>;
@@ -348,6 +350,7 @@ function NodeInspector({ id, node }: { id: string; node: JavNode }) {
       {painted && <FillSection id={id} node={node} modes={modes} />}
       {painted && <StrokeSection id={id} node={node} modes={modes} />}
       {!isGroup && <EffectsSection id={id} node={node} modes={modes} />}
+      <Suspense fallback={null}><SemanticsSection ids={semanticIds} /></Suspense>
       {source && !insideInstance && <ExportSection id={id} node={source} />}
       <PropBindingSection id={id} />
 
