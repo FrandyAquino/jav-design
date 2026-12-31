@@ -34,6 +34,8 @@ El runner crea una referencia efímera por turno de equipo y la incluye en el en
 
 #### Envío de la selección
 
+En el compositor, un frame muestra su icono y nombre. Desde el segundo nodo se muestra una sola etiqueta con capas apiladas y el total («3 nodos»). Al pasar el puntero o enfocar con el teclado, la × ocupa el lugar del icono. La ayuda de la etiqueta indica si se adjuntará una captura. Ver `ui-shots --states agent-capture-chip,agent-capture-multiple`.
+
 La × del chip omite la selección actual en la bandeja de ese hilo (`selectionOmissions.ts`). La omisión sobrevive al cambio de pestaña y acompaña al borrador si se lleva a una conversación nueva. Cambiar de documento, página o selección la descarta. Solo los controles explícitos de inclusión y el menú «+» cambian la preferencia guardada. Con el envío desactivado, un hilo abierto ofrece «Activar selección» junto al nombre del frame. Ver `ui-shots --states agent-capture-thread,agent-capture-sent`.
 
 El compositor activa `selectionFonts` para ambas rutas. Si el motor no serializa el estilo calculado como `cssText`, la reserva restaura los tamaños de fuente del árbol original antes de incrustar recursos. Al capturar a 2× con soporte de zoom CSS, se calcula la geometría en la resolución de salida para evitar redondear las líneas a 1× antes de ampliarlas. Solo se modifican copias temporales. Las exportaciones generales y las capturas MCP no activan esta opción. Ver [pruebas de fidelidad](../audit/FOLLOWUP.md#s09).

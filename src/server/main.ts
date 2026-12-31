@@ -16,6 +16,7 @@ import { createBranchesRpc, BranchStore, defaultBranchesDir } from "./api/branch
 import { createPluginsRpc } from "./api/pluginsRpc.ts";
 import { createCodeRuntime } from "./code/runtime.ts";
 import { captureTokenMessage, shellPathMessage } from "./desktopIpc.ts";
+import { createQuitFlush } from "./quitIpc.ts";
 import { createDesktopDocumentChannel } from "./documentFileIpc.ts";
 // Raíz de composición del servidor de Jav Design: crea los servicios, los conecta y arranca HTTP + WebSocket.
 import { MAX_WS_MESSAGE_BYTES, NATIVE_RENDERER_QUERY, nativeRendererId } from "../core/editorProtocol.ts";
@@ -645,7 +646,11 @@ async function shutdown(reason: string) {
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => void shutdown(signal));
 let shellPathReceived = false;
 if (process.send) {
+  const checkQuit = createQuitFlush(async () => stopping ? "busy" : store.flushForQuit(), reply => {
+    if (process.connected) process.send?.(reply, () => {});
+  });
   process.on("message", (message: unknown) => {
+    void checkQuit(message);
     mcpRegistration.receive(message);
     desktopDocuments.receive(message);
     if (message && typeof message === "object" && "type" in message && message.type === "jav:shutdown") void shutdown("jav:shutdown");

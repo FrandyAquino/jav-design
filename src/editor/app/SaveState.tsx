@@ -6,6 +6,8 @@ import styles from "./TopBar.module.css";
 
 /** La fecha del commit solo se muestra tras la confirmación de escritura de esa revisión. */
 export function SaveState() {
+  const docId = useEditor(s => s.docId);
+  const [development] = useState(() => new URLSearchParams(location.search).get("workspace") === "development");
   const updatedAt = useEditor(s => s.doc?.meta?.updatedAt);
   const connected = useEditor(s => s.connected);
   const status = useEditor(s => s.saveStatus);
@@ -27,5 +29,8 @@ export function SaveState() {
   </span>;
   const text = !connected ? "Sin conexión" : status === "pending" ? "Guardando…" : label?.text;
   if (!text) return null;
-  return <span role="status" aria-live="polite" className={styles.saveState} title={label && updatedAt ? new Date(updatedAt).toLocaleString("es") : undefined}>{text}</span>;
+  const file = docId ? (development ? "documents/" : "") + docId + ".jav" : "";
+  const date = connected && label && updatedAt ? new Date(updatedAt).toLocaleString("es") : "";
+  return <span role="status" aria-live="polite" className={styles.saveState}
+    title={[file, date].filter(Boolean).join(" · ")}>{text}{development && " · Desarrollo"}</span>;
 }

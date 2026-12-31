@@ -12291,7 +12291,7 @@ function states022(): Record<string, ShotState> {
         await type020(p, "Ajusta los bordes");
         await selectLayer(p, "shot-chat-frame-0");
         await p.tab("Agente");
-        const chip = `.jav-composer-chip:has(svg.lucide-camera)`;
+        const chip = '.jav-selection-tag:has(svg.lucide-frame)';
         const included = () => p.eval<string>(`document.querySelector('${chip}')?.textContent ?? ""`);
         expect(name, !(await included()), "se ignoró el ajuste de privacidad");
         expect(name, await p.clickText("Activar selección") && (await included()).includes("Primer frame"), "no se pudo recuperar la selección en el hilo");
@@ -12339,13 +12339,54 @@ function states022(): Record<string, ShotState> {
       },
     },
     "agent-capture-chip": {
-      about: "Con una capa seleccionada y las dos preferencias: cámara en el chip de selección («Se adjuntará una captura de la selección»)",
+      about: "El frame lleva su icono y nombre truncado, con el aviso de captura automática en la ayuda",
       run: async (p) => {
         await selectShotLogin(p);
         await openNewChat(p);
-        const r = await p.eval<boolean>(`!!document.querySelector('textarea[aria-label="Mensaje para el agente"]')?.closest('[class*="@container"]')?.querySelector('.jav-composer-chip[data-tip="Se adjuntará una captura de la selección"] svg.lucide-camera')`);
-        expect("agent-capture-chip", r, "el chip de selección no lleva la cámara");
+        const r = await p.eval<boolean>(`(() => {
+          const tag = document.querySelector('.jav-selection-tag[data-tip$="Se adjuntará una captura de la selección"]');
+          return !!tag?.querySelector('svg.lucide-frame') && tag.textContent === ${JSON.stringify(SHOT_LOGIN_NAME)} && tag.scrollWidth <= tag.clientWidth;
+        })()`);
+        expect("agent-capture-chip", r, "falta el nombre, el icono o el aviso de captura, o el nombre desborda");
       },
+    },
+    "agent-capture-multiple": {
+      about: "El nombre del frame cambia por un único contador de nodos con el icono de capas desde la segunda selección",
+      run: async p => {
+        const name = "agent-capture-multiple";
+        await rpcBatch(["Sidebar", "Menú de navegación superior con un nombre muy largo para verificar el truncado", "Portada"].map((label, i) => ({
+          op: "insert", node: { id: `tag-frame-${i}`, type: "frame", name: label, x: 450 * i, y: -3600, width: 390, height: 300, children: [] },
+        })));
+        await openNewChat(p);
+        await selectLayer(p, "tag-frame-1");
+        await p.tab("Agente");
+        expect(name, await p.eval<boolean>(`(() => {
+          const label = document.querySelector('.jav-selection-tag .truncate');
+          const remove = document.querySelector('.jav-selection-remove');
+          return label.scrollWidth > label.clientWidth && remove.getAttribute('aria-description').includes(label.textContent)
+            && remove.offsetWidth >= 24 && remove.offsetHeight >= 24;
+        })()`), "el nombre largo no se recorta de forma accesible o el botón de quitar es pequeño");
+        for (const [index, label] of ["Sidebar", "2 nodos", "3 nodos"].entries()) {
+          await selectLayer(p, `tag-frame-${index}`, [], index > 0);
+          await p.tab("Agente");
+          const tag = await p.eval<boolean>(`(() => {
+            const tags = document.querySelectorAll('.jav-selection-tag');
+            const icon = tags[0]?.querySelector('svg.lucide-${index ? "layers" : "frame"}');
+            return tags.length === 1 && tags[0].textContent === ${JSON.stringify(label)} && !!icon && getComputedStyle(icon).visibility === "visible";
+          })()`);
+          expect(name, tag, `se esperaba una sola etiqueta «${label}» con su icono`);
+        }
+        await p.eval(`document.querySelector('.jav-selection-remove')?.focus()`);
+        expect(name, await p.eval<boolean>(`getComputedStyle(document.querySelector('.jav-selection-remove .lucide-x')).visibility === "visible"`), "el teclado no muestra la ×");
+        await p.eval(`document.activeElement?.blur()`);
+        await p.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+        try {
+          expect(name, await until022(p, `['.jav-selection-remove svg', '.jav-selection-symbol svg'].every(s => getComputedStyle(document.querySelector(s)).visibility === "visible")`, 1500), "en táctil deben verse juntos el icono y la ×");
+        } finally {
+          await p.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+        }
+      },
+      after: async () => { await rpcBatch([0, 1, 2].map(i => ({ op: "delete", id: `tag-frame-${i}` }))); },
     },
     "agent-capture-sent": {
       about: "Enviar con selección: Enviar con aria-busy mientras captura, `agent:send` con un adjunto `source: \"selection\"` y la miniatura con la insignia «Selección»",

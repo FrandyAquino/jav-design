@@ -124,6 +124,33 @@
 .jav-composer-chip-remove { position: relative; display: grid; width: 20px; height: 20px; flex: none; place-items: center; border-radius: 6px; color: var(--shell-muted); cursor: pointer; }
 .jav-composer-chip-remove::after { content: ""; position: absolute; inset: -4px; }
 .jav-composer-chip-remove:hover { background: var(--hover); color: var(--shell-ink); }
+.jav-composer-chip.jav-selection-tag {
+  position: relative;
+  height: 22px;
+  gap: 0;
+  padding: 0 5px 0 0;
+  border-color: var(--shell-rail);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--shell-muted);
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.jav-selection-symbol, .jav-selection-remove { display: grid; place-items: center; flex: none; width: 21px; }
+.jav-selection-symbol svg { stroke-width: 1.7; }
+.jav-selection-remove { position: absolute; left: -1.5px; width: 24px; height: 24px; border-radius: 4px; color: var(--shell-ink); cursor: pointer; }
+.jav-selection-remove svg { visibility: hidden; }
+.jav-selection-remove:is(:hover, :focus) svg { visibility: visible; }
+@media not (pointer: coarse) {
+  .jav-selection-tag:has(.jav-selection-remove:is(:hover, :focus)) .jav-selection-symbol { visibility: hidden; }
+}
+@media (pointer: coarse) {
+  .jav-composer-chip.jav-selection-tag { height: 26px; padding-right: 0; }
+  .jav-selection-remove { position: static; }
+  .jav-selection-remove svg { visibility: visible; }
+}
 .jav-chat .jav-composer-input { display: block; width: 100%; min-height: var(--chat-leading); max-height: 40vh; padding: 0 6px; border: 0; background: transparent; color: var(--shell-ink); font: inherit; font-size: 14px; line-height: var(--chat-leading); resize: none; outline: none; field-sizing: content; overflow-y: auto; }
 @media (max-width: 640px) { .jav-chat .jav-composer-input { font-size: 16px; } }
 .jav-chat .jav-composer-input::placeholder { color: var(--shell-faint); }

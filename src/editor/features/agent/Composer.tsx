@@ -1,4 +1,4 @@
-import { ArrowUp, Camera, ChevronDown, Crosshair, Eye, FlaskConical, ListChecks, LoaderCircle, LockOpen, RefreshCw, Square, UsersRound, WifiOff, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, ChevronDown, Crosshair, Eye, FlaskConical, Frame, Layers, ListChecks, LoaderCircle, LockOpen, RefreshCw, Square, UsersRound, WifiOff, X, type LucideIcon } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isCliProvider, MAX_ATTACHMENTS, type ChatItem } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
@@ -26,7 +26,9 @@ import { typeDraft } from "./mentions.ts";
 import { useParallelIntent } from "./useParallelIntent.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { DeliveryNotice } from './DeliveryNotice.tsx';
-import { selectionChipContext } from "./emptyChatModel.ts";
+import { layerName } from "../../lib/doc.ts";
+import { findResolvedInEditor } from "../../lib/documentLookup.ts";
+import { LayerTypeIcon } from "../layers/LayerTypeIcon.tsx";
 import { omitSelection } from "./selectionOmissions.ts";
 import { runQueueOperation, useQueueOperations } from './queueRecovery.ts';
 import { HISTORY_IDLE, historyKey, historyStep, sentHistory, type HistoryState } from "./composerHistory.ts";
@@ -144,7 +146,8 @@ export const Composer = memo(function Composer({
   const g = thread?.group;
   const iterateOn = g?.mode === "variants" && g.variant?.picked?.zoneId === g.zoneId ? g.variant.sourceName : null;
 
-  const selected = useMemo(() => selectionChipContext(doc, selection), [doc, selection]);
+  const selected = useMemo(() => doc && selection.length === 1 ? findResolvedInEditor(doc, selection[0]!) : null, [doc, selection]);
+  const selectionLabel = selection.length > 1 ? `${selection.length} nodos` : selected ? layerName(selected) : null;
   // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
   const planAvailable = planAllowed(settings, prefs.role);
   const planOn = planAvailable && settings.plan && !multi;
@@ -200,26 +203,28 @@ export const Composer = memo(function Composer({
       </span>,
     );
   }
-  if (selected.count > 0 && prefs.withSelection && !deck) {
+  if (doc && selectionLabel && prefs.withSelection && !deck) {
     const shot = send.capture.capture && !multi;
+    const captureHint = send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : shot ? CAPTURE_TEXT.chipTip : "La selección viaja como contexto";
+    const description = `${selectionLabel} · ${captureHint}`;
     chips.push(
-      <span key="selection" className="jav-composer-chip" data-tip={send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : shot ? CAPTURE_TEXT.chipTip : "La selección viaja como contexto"}>
-        {shot ? <Camera size={12} aria-hidden /> : <Crosshair size={12} aria-hidden />}
-        <span className="truncate">
-          {selected.names.join(", ")}
-          {selected.count > 2 && <span className="text-muted"> +{selected.count - 2}</span>}
+      <span key="selection" className="jav-composer-chip jav-selection-tag" data-tip={description}>
+        <span className="jav-selection-symbol" aria-hidden>
+          {!selected ? <Layers size={13} /> : selected.type === "frame" ? <Frame size={13} /> : <LayerTypeIcon node={selected} size={13} />}
         </span>
-        <button type="button" data-tip="No enviar esta selección" aria-label="No enviar la selección como contexto" onClick={() => { omitSelection(trayKey, true); focusInput(); }} className="jav-composer-chip-remove">
-          <X size={11} aria-hidden />
+        <span className="truncate">{selectionLabel}</span>
+        <button type="button" className="jav-selection-remove" aria-label="No enviar la selección como contexto" aria-description={description}
+          data-tip={`Quitar ${selectionLabel} del mensaje`} onClick={() => { omitSelection(trayKey, true); focusInput(); }}>
+          <X size={13} aria-hidden />
         </button>
       </span>,
     );
-  } else if (thread && !inspection && selected.count > 0 && !globalPrefs.withSelection && !deck) {
+  } else if (thread && !inspection && doc && selectionLabel && !globalPrefs.withSelection && !deck) {
     chips.push(
       <button key="selection" type="button" className="jav-composer-chip jav-composer-chip-action"
         data-tip="Volver a incluir la selección en este chat y los siguientes" onClick={() => { setPrefs({ withSelection: true }); focusInput(); }}>
         <Crosshair size={12} aria-hidden />
-        <span className="truncate">Activar selección · {selected.names.join(", ")}</span>
+        <span className="truncate">Activar selección · {selectionLabel}</span>
       </button>,
     );
   }

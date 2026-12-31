@@ -400,6 +400,70 @@ function gate() {
   return { promise, release };
 }
 
+test("editar sin pausas guarda antes de cerrar y conserva la última edición al reabrir", async t => {
+  const { DocumentSerializer } = await import("../../../src/server/storage/docSerializer.ts");
+  const s = await store();
+  const id = s.active;
+  const initial = await s.get(id);
+  const info = { agent: "Tú", summary: "Edición", nodeIds: [] };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const serialize = t.mock.method(DocumentSerializer.prototype, "serialize");
+  const saved = gate();
+  s.once("saveStatus", saved.release);
+  for (let i = 1; i <= 10; i++) {
+    await s.commit(id, { ...initial, name: "Edición " + i }, info);
+    t.mock.timers.tick(200);
+  }
+  // Ninguna pausa llegó a 250 ms. Comprobar el archivo antes de llamar a flush.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(serialize.mock.callCount(), 1);
+  await saved.promise;
+  assert.equal(JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name, "Edición 10");
+  await s.commit(id, { ...initial, name: "Al salir" }, info);
+  await s.flush();
+  t.mock.timers.reset();
+  const reopened = await store();
+  assert.equal((await reopened.get(id)).name, "Al salir");
+});
+
+test("la comprobación de salida recoge una edición que llega durante la publicación", async t => {
+  const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
+  const s = await store();
+  const id = s.active;
+  const initial = await s.get(id);
+  const info = { agent: "Tú", summary: "Edición", nodeIds: [] };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const duringSave = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
+    duringSave.mock.restore();
+    await s.commit(id, { ...initial, name: "Segunda" }, info);
+    return serializeDocumentSync(doc);
+  });
+  await s.commit(id, { ...initial, name: "Primera" }, info);
+  assert.equal(await s.flushForQuit(), "saved");
+  assert.equal(s.saveStatus(id), "saved");
+  assert.equal(JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name, "Segunda");
+});
+
+test("la comprobación de salida distingue trabajo continuo de un fallo de escritura", async t => {
+  const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");
+  const s = await store();
+  const id = s.active;
+  const initial = await s.get(id);
+  const info = { agent: "Agente", summary: "Edición", nodeIds: [] };
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const ongoing = t.mock.method(DocumentSerializer.prototype, "serialize", async (doc: JavDocument) => {
+    await s.commit(id, { ...doc, name: doc.name + "!" }, info);
+    return serializeDocumentSync(doc);
+  });
+  try {
+    await s.commit(id, { ...initial, name: "Inicio" }, info);
+    assert.equal(await s.flushForQuit(), "busy");
+    assert.equal(s.saveStatus(id), "pending");
+  } finally { ongoing.mock.restore(); }
+  assert.equal(await s.flushForQuit(), "saved");
+  assert.equal(JSON.parse(await readFile(join(dir, id + ".jav"), "utf8")).name, "Inicio!!");
+});
+
 for (const queued of [false, true]) {
   test(queued ? "flush espera el segundo autoguardado si ya está en cola" : "terminar una escritura antigua nunca confirma la edición siguiente", async t => {
     const { DocumentSerializer, serializeDocumentSync } = await import("../../../src/server/storage/docSerializer.ts");

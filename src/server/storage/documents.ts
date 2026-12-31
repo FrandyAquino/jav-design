@@ -241,7 +241,7 @@ export class DocStore extends EventEmitter {
   /** Topes del historial y de las versiones (configurables en pruebas). */
   historyMaxBytes = HISTORY_MAX_BYTES;
   versionLimits: VersionLimits = { ...DEFAULT_VERSION_LIMITS };
-  private saveTimers = new Map<string, NodeJS.Timeout>();
+  private saveTimers = new Map<string, { idle: NodeJS.Timeout; deadline: NodeJS.Timeout }>();
   private writes = new Map<string, Promise<void>>();
   private dirty = new Set<string>();
   private failedSaves = new Set<string>();
@@ -776,8 +776,7 @@ export class DocStore extends EventEmitter {
     // Reservado antes de la primera espera: dos borrados a la vez no pasan los dos, y `write` ya no acepta guardados
     // nuevos de este id (un flush de cierre en mitad del borrado no lo vuelve a escribir tras `unlink`).
     this.removing.add(id);
-    clearTimeout(this.saveTimers.get(id));
-    this.saveTimers.delete(id);
+    this.cancelSave(id);
     const removal = this.removeFile(id, file, beforeRemoval, trash);
     this.removals.set(id, removal);
     try {
@@ -1178,19 +1177,30 @@ export class DocStore extends EventEmitter {
     this.emit("saveStatus", id);
   }
 
+  private cancelSave(id: string) {
+    const timers = this.saveTimers.get(id);
+    if (!timers) return;
+    clearTimeout(timers.idle);
+    clearTimeout(timers.deadline);
+    this.saveTimers.delete(id);
+  }
+
   private scheduleSave(id: string) {
     // Una edición posterior conserva el aviso de fallo hasta que se escriba o la persona reintente.
     this.dirty.add(id);
     if (this.removing.has(id)) return;
-    clearTimeout(this.saveTimers.get(id));
-    this.saveTimers.set(
-      id,
-      setTimeout(() => {
-        this.saveTimers.delete(id);
-        const doc = this.docs.get(id);
-        if (doc) this.write(id, doc).catch((err) => console.error(`[jav] no se pudo guardar ${id}:`, err));
-      }, 250),
-    );
+    // Las ediciones continuas aplazan solo el reloj de pausa, nunca el límite de la tanda.
+    const timers = this.saveTimers.get(id);
+    const save = () => {
+      this.cancelSave(id);
+      const doc = this.docs.get(id);
+      if (doc) this.write(id, doc).catch((err) => console.error(`[jav] no se pudo guardar ${id}:`, err));
+    };
+    clearTimeout(timers?.idle);
+    this.saveTimers.set(id, {
+      idle: setTimeout(save, 250),
+      deadline: timers?.deadline ?? setTimeout(save, 2000),
+    });
   }
 
   /**
@@ -1784,8 +1794,7 @@ export class DocStore extends EventEmitter {
   /** Ejecuta una acción de versiones en la cola de escrituras del documento (con el estado actual como `head`). */
   private async versionWrite(id: string, mutate: HistoryMutation): Promise<void> {
     const doc = await this.get(id);
-    clearTimeout(this.saveTimers.get(id));
-    this.saveTimers.delete(id);
+    this.cancelSave(id);
     await this.write(id, doc, mutate);
   }
 
@@ -1874,6 +1883,14 @@ export class DocStore extends EventEmitter {
     return { revision: this.headRevision(id), backup: versionInfo(backup!) };
   }
 
+  /** El editor sigue abierto durante la comprobación de salida. Recoger también una edición
+   * que llegó al escribir, sin esperar indefinidamente si un agente continúa editando. */
+  async flushForQuit(): Promise<"busy" | "saved"> {
+    await this.flush();
+    if (this.dirty.size || this.writes.size) await this.flush();
+    return this.dirty.size || this.writes.size ? "busy" : "saved";
+  }
+
   async flush() {
     const failures = new Map<string, Error>();
     const observe = async (id: string, writing: Promise<void>) => {
@@ -1888,8 +1905,7 @@ export class DocStore extends EventEmitter {
     // Un reloj nuevo se ocupa de las ediciones que lleguen después de esta llamada.
     const pending = [...this.dirty];
     const scheduled = new Set([...this.saveTimers.keys(), ...this.removing]);
-    for (const timer of this.saveTimers.values()) clearTimeout(timer);
-    this.saveTimers.clear();
+    for (const id of this.saveTimers.keys()) this.cancelSave(id);
     this.trace?.(`[jav] flush: pendientes [${[...this.dirty].join(", ")}], en curso [${[...this.writes.keys()].join(", ")}]`);
     // Un borrado fallido rearma el reloj; uno confirmado retira el id de dirty.
     await Promise.all([waitForWrites(), Promise.allSettled(this.removals.values())]);
@@ -1904,8 +1920,7 @@ export class DocStore extends EventEmitter {
       if (failures.has(id) && !this.saveTimers.has(id) && (current || !scheduled.has(id))) return;
       const doc = this.docs.get(id);
       if (doc && this.dirty.has(id) && !this.removing.has(id)) {
-        clearTimeout(this.saveTimers.get(id));
-        this.saveTimers.delete(id);
+        this.cancelSave(id);
         await observe(id, this.write(id, doc));
       }
     };
