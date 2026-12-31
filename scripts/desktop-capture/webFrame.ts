@@ -210,6 +210,24 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   await until("fuera de la pantalla completa del sistema", () => editor.eval<boolean>("!document.fullscreenElement"), 10_000).catch(() => null);
   await settled();
 
+  // Navegar dentro de la web viva (un enlace de la página y después una ruta de app de una sola página con
+  // `pushState`) y salir: la imagen guardada es la de la ruta nueva y el frame recuerda esa dirección.
+  const [beforeNav] = await ctx.nodes([ID]);
+  const srcBefore = (beforeNav?.fill as { src?: string } | undefined)?.src;
+  const pageB = new URL("/web-frame-b.html", ctx.url).href;
+  const routeB = new URL("/web-frame-b/ruta", ctx.url).href;
+  await guest.eval(`(location.href = ${JSON.stringify(pageB)}, true)`).catch(() => true);
+  const navB = await until("frameUrl de la página B", async () => ((await ctx.lastState())?.frameUrl === pageB ? true : null), 15_000).catch(() => null);
+  check("navegar con un enlace actualiza la dirección confirmada", !!navB, String((await ctx.lastState())?.frameUrl));
+  await until("página B lista", () => guest.eval<boolean>("document.readyState === 'complete' && location.pathname === '/web-frame-b.html'"), 10_000).catch(() => null);
+  await guest.eval("(history.pushState({}, '', '/web-frame-b/ruta'), document.querySelector('h1').textContent = 'Ruta de la app', true)");
+  const navRoute = await until("frameUrl de la ruta pushState", async () => ((await ctx.lastState())?.frameUrl === routeB ? true : null), 15_000).catch(() => null);
+  const afterRoute = await ctx.lastState();
+  check("una ruta de app (pushState) actualiza la dirección confirmada", !!navRoute, JSON.stringify({ frameUrl: afterRoute?.frameUrl, readiness: afterRoute?.readiness, loading: afterRoute?.loading, navigationId: afterRoute?.navigationId }));
+  metrics.afterRoute = { frameUrl: afterRoute?.frameUrl, readiness: afterRoute?.readiness, navigationId: afterRoute?.navigationId };
+  await shot("5a-ruta-pagina", guest);
+  const takesBefore = (await editor.eval<number>("window.__f4.sent.filter((s) => s.m.type === 'capture:take').length"));
+
   // Esc con el teclado en la página: sale del modo vivo y la página no lo recibe.
   await guest.eval("(window.__esc = 0, addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__esc++; }, true), true)");
   await guest.send("Page.bringToFront").catch(() => {});
@@ -223,6 +241,19 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   const pageSawEscape = await guest.eval<number>("window.__esc").catch(() => -1);
   check("Esc en la página sale del modo vivo", !!exited, JSON.stringify({ state: exited?.state, canvasEscape: exited?.canvasEscape }));
   check("la página no recibe ese Esc", pageSawEscape === 0, `keydown en la página: ${pageSawEscape}`);
+  // Al salir tras navegar: una toma nueva con la dirección con la que se abrió, imagen guardada y dirección nueva.
+  const exitTake = await until("toma al salir", async () => {
+    const all = await editor.eval<{ m: Message }[]>("window.__f4.sent.filter((s) => s.m.type === 'capture:take')");
+    return all.length > takesBefore ? all.at(-1)!.m : null;
+  }, 10_000).catch(() => null);
+  const exitDone = exitTake ? await until("capture:done al salir", async () => (await ctx.received()).find((x) => x.m.type === "capture:done" && x.m.ref === exitTake.ref)?.m, 30_000).catch(() => null) : null;
+  await delay(800);
+  const [afterExit] = await ctx.nodes([ID]);
+  const exitFill = afterExit?.fill as { type?: string; src?: string } | undefined;
+  const exitWeb = afterExit?.web as { url?: string } | undefined;
+  metrics.exitAfterNav = { take: exitTake ? { fillFrame: exitTake.fillFrame, fillFrameUrl: exitTake.fillFrameUrl } : null, done: exitDone ? { ok: exitDone.ok, error: exitDone.error, code: exitDone.code } : null, url: exitWeb?.url, srcChanged: exitFill?.src !== srcBefore };
+  check("salir tras navegar guarda la imagen de la ruta nueva", exitDone?.ok === true && exitFill?.type === "image" && exitFill.src !== srcBefore, JSON.stringify(metrics.exitAfterNav));
+  check("salir tras navegar guarda la dirección de la ruta nueva", exitWeb?.url === routeB, String(exitWeb?.url));
   guest.close();
   await until("vista cerrada", async () => (await ctx.lastState())?.state === "closed", 15_000).catch(() => null);
   await shot("5-editando");
@@ -235,6 +266,48 @@ export async function checkWebFrame(ctx: WebFrameContext): Promise<Record<string
   check("reabrir el documento no carga la web", ctx.pageRequests() === before, `${ctx.pageRequests() - before} peticiones nuevas`);
   check("sin web viva al reabrir (hueco o imagen, nunca la vista)", !(await editor.eval<boolean>("!!document.querySelector('[data-web-frame-state]')")));
   await shot("6-reabierto");
+
+  // Segunda vuelta: abre en la ruta guardada, navega a otra página y al salir guarda otra vez imagen y dirección.
+  const [round2] = await ctx.nodes([ID]);
+  const src2 = (round2?.fill as { src?: string } | undefined)?.src;
+  await editor.eval(`(() => { const ws = window.__f4.ws; if (ws.__wf) return true; window.__f4.sent = []; const send = ws.send.bind(ws);
+    ws.send = (d) => { try { const m = JSON.parse(d); if (["capture:viewRect", "ops", "capture:take"].includes(m.type)) window.__f4.sent.push({ at: performance.now(), m }); } catch {} return send(d); };
+    ws.__wf = true; return true; })()`).catch(() => false);
+  const b2 = (await frameBox())!;
+  for (const type of ["mousePressed", "mouseReleased"]) await editor.send("Input.dispatchMouseEvent", { type, x: b2.x + b2.w / 2, y: b2.y + b2.h / 2, button: "left", clickCount: 1 });
+  await until("barra del frame web (2)", () => editor.eval<boolean>("!!document.querySelector('[data-web-frame-bar]')"));
+  await click('[data-web-frame-bar] button[aria-label^="Interactuar"]');
+  const open2 = await until("vista abierta en la ruta guardada", async () => {
+    const s2 = await ctx.lastState();
+    return s2 && s2.state === "open" && s2.loading === false && s2.frameUrl ? s2 : null;
+  }, 30_000).catch(() => null);
+  check("reabrir el frame abre la ruta guardada", open2?.frameUrl === routeB, JSON.stringify({ url: open2?.url, frameUrl: open2?.frameUrl }));
+  const guest2 = await ctx.openGuest();
+  const pageC = new URL("/web-frame.html", ctx.url).href;
+  await guest2.eval(`(location.href = ${JSON.stringify(pageC)}, true)`).catch(() => true);
+  const navC = await until("frameUrl de la página C", async () => ((await ctx.lastState())?.frameUrl === pageC ? true : null), 15_000).catch(() => null);
+  check("segunda vuelta: navegar actualiza la dirección confirmada", !!navC, String((await ctx.lastState())?.frameUrl));
+  await delay(500);
+  const takes2 = await editor.eval<number>("(window.__f4.sent ?? []).filter((s) => s.m.type === 'capture:take').length");
+  const pre2 = await ctx.lastState();
+  metrics.beforeExit2 = { phase: pre2?.phase, url: pre2?.url, frameUrl: pre2?.frameUrl, navigationId: pre2?.navigationId, navAck: pre2?.navAck, readiness: pre2?.readiness, loading: pre2?.loading, devtools: pre2?.devtools, embedded: pre2?.embedded, sentTypes: await editor.eval<string[]>("(window.__f4.sent ?? []).map((s) => s.m.type).slice(-5)").catch(() => []) };
+  await click('[data-web-frame-bar] button[aria-pressed="true"]');
+  await delay(300);
+  metrics.toasts2 = await editor.eval<string[]>(`[...document.querySelectorAll('[role="status"], [role="alert"], [data-sonner-toast], [data-toast]')].map((e) => e.textContent?.trim()).filter(Boolean)`).catch(() => []);
+  const take2 = await until("toma al salir (2)", async () => {
+    const all = await editor.eval<{ m: Message }[]>("(window.__f4.sent ?? []).filter((s) => s.m.type === 'capture:take')");
+    return all.length > takes2 ? all.at(-1)!.m : null;
+  }, 10_000).catch(() => null);
+  const done2 = take2 ? await until("capture:done (2)", async () => (await ctx.received()).find((x) => x.m.type === "capture:done" && x.m.ref === take2.ref)?.m, 30_000).catch(() => null) : null;
+  await until("vista cerrada (2)", async () => (await ctx.lastState())?.state === "closed", 15_000).catch(() => null);
+  await delay(800);
+  const [end2] = await ctx.nodes([ID]);
+  const fill2 = end2?.fill as { type?: string; src?: string } | undefined;
+  metrics.secondRound = { take: take2 ? { fillFrameUrl: take2.fillFrameUrl } : null, done: done2 ? { ok: done2.ok, error: done2.error, code: done2.code } : null, url: (end2?.web as { url?: string } | undefined)?.url, srcChanged: fill2?.src !== src2 };
+  check("segunda vuelta: salir guarda la imagen nueva", done2?.ok === true && fill2?.src !== src2, JSON.stringify({ ...metrics.secondRound as object, before: metrics.beforeExit2, toasts: metrics.toasts2 }));
+  check("segunda vuelta: salir guarda la dirección nueva", (end2?.web as { url?: string } | undefined)?.url === pageC, JSON.stringify(metrics.secondRound));
+  guest2.close();
+  await shot("7-segunda-vuelta");
   return metrics;
 }
 
@@ -243,4 +316,8 @@ export const WEB_FRAME_FIXTURE = `<!doctype html><html lang="es"><head><meta cha
 <style>body{margin:0;font:16px system-ui;background:#f4f4f5;color:#18181b}header{position:sticky;top:0;background:#2563eb;color:#fff;padding:16px;font-weight:600}
 section{height:420px;margin:12px;border-radius:12px;background:linear-gradient(#fff,#dbeafe);display:grid;place-items:center;font-size:28px}#w{position:fixed;right:8px;bottom:8px;background:#111;color:#fff;padding:4px 8px;border-radius:6px;font-size:12px}</style>
 </head><body><header>Frame web · fixture</header><section>Uno</section><section>Dos</section><section>Tres</section><section>Cuatro</section>
-<div id="w"></div><script>const w=document.getElementById("w");const f=()=>{w.textContent=innerWidth+"×"+innerHeight+" · dpr "+devicePixelRatio.toFixed(2)};addEventListener("resize",f);f();</script></body></html>`;
+<a id="to-b" href="/web-frame-b.html">Ir a B</a><div id="w"></div><script>const w=document.getElementById("w");const f=()=>{w.textContent=innerWidth+"×"+innerHeight+" · dpr "+devicePixelRatio.toFixed(2)};addEventListener("resize",f);f();</script></body></html>`;
+
+/** Segunda página del fixture (navegación dentro de la web viva). */
+export const WEB_FRAME_FIXTURE_B = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Frame web B</title>
+<style>body{margin:0;font:16px system-ui;background:#ecfdf5;color:#064e3b}h1{margin:0;padding:24px;background:#059669;color:#fff}</style></head><body><h1>Página B</h1><p style="padding:16px">Segunda página</p></body></html>`;

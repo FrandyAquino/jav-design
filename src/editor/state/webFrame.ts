@@ -11,7 +11,7 @@ import { addressIntent } from "../../core/web/captureSearch.ts";
 import { isWebDevice, type WebDevice } from "../../core/web/devices.ts";
 import { WebUrlError, browserTabProblem, normalizeUrlInput, parseWebUrl } from "../../core/web/urlPolicy.ts";
 import { importWeb, sendConfirmedOps, sendOps, WebImportCanceled } from "../services/net.ts";
-import { getCapture, takeCapture, type CaptureState } from "./capture.ts";
+import { captureSourceBlocked, getCapture, subscribeCapture, takeCapture, type CaptureState } from "./capture.ts";
 import { presentFrame } from "./presentation.ts";
 import { rootBoxes } from "../lib/canvasMount.ts";
 import { pageRoots } from "../lib/doc.ts";
@@ -284,20 +284,65 @@ export function confirmedFrameUrl(live: Pick<WebLive, "navigation"> | null | und
 export const WEB_FRAME_EXIT_MS = 8000;
 export const WEB_FRAME_SNAPSHOT_FAILED = "No se pudo guardar la imagen de la web en el frame";
 export const WEB_FRAME_SNAPSHOT_UNCERTAIN = "Todavía no se sabe si la imagen se guardó en el frame";
+/** Espera máxima a que la página termine de asentarse tras navegar antes de sacar la imagen. */
+export const WEB_FRAME_SETTLE_MS = 5000;
+export const WEB_FRAME_SNAPSHOT_UNSETTLED = "La página seguía cargando: el frame conserva la imagen anterior";
 
-/** ¿Puede la vista integrada sacar ahora una imagen de lo visible, y es la página de esta apertura? */
-function canSnapshot(live: WebLive): boolean {
-  const c = getCapture();
-  return c.host === "canvas" && c.embedded && c.browser === "open" && !!c.url && c.phase === "idle" && !c.navigating && !c.loading && !c.loadError && !c.devtools && webLivePageReady(live, c);
+/** ¿Enseña la vista integrada la página de esta apertura, sin error ni DevTools? (puede estar aún asentándose) */
+function liveViewOf(live: WebLive, c: CaptureState): boolean {
+  return c.host === "canvas" && c.embedded && c.browser === "open" && !!c.url && !c.loadError && !c.devtools && webLivePageReady(live, c);
+}
+
+/**
+ * ¿Puede sacar ahora una imagen de lo visible? Las mismas condiciones de `takeCapture`: tras navegar (un enlace, una
+ * ruta de la app) la página pasa un momento por `loading`/`settling` y la toma se rechazaría.
+ */
+export function webFrameSnapshotReady(live: WebLive, c: CaptureState = getCapture()): boolean {
+  return liveViewOf(live, c) && c.phase === "idle" && !c.uncertain && !c.picking && !c.parenting && !captureSourceBlocked(c);
+}
+
+/** ¿La vista es de esta apertura pero todavía no se puede capturar (cargando, asentándose u otra toma en curso)? */
+export function webFrameSnapshotPending(live: WebLive, c: CaptureState = getCapture()): boolean {
+  return liveViewOf(live, c) && !webFrameSnapshotReady(live, c);
+}
+
+const canSnapshot = (live: WebLive) => webFrameSnapshotReady(live) || webFrameSnapshotPending(live);
+
+/** Espera (como mucho `ms`) a que la vista se pueda capturar. false si deja de ser de esta apertura o se agota. */
+function waitSnapshotReady(live: WebLive, ms: number): Promise<boolean> {
+  if (webFrameSnapshotReady(live)) return Promise.resolve(true);
+  return new Promise<boolean>((resolve) => {
+    const finish = (ok: boolean) => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve(ok);
+    };
+    const check = () => {
+      const current = useWebFrame.getState().live;
+      if (current?.generation !== live.generation) return finish(false);
+      if (webFrameSnapshotReady(live)) return finish(true);
+      if (!webFrameSnapshotPending(live)) finish(false);
+    };
+    const timer = setTimeout(() => finish(false), ms);
+    const unsubscribe = subscribeCapture(check);
+  });
 }
 
 /**
  * «Captura» (barra) y salir del modo vivo: la imagen de lo visible pasa a ser el relleno del frame (un lote, un ⌘Z),
  * así el frame enseña la web sin cargar nada. Resuelve true si se guardó; un fallo se dice con un aviso.
  */
-export function snapshotWebFrame(owner: WebLive): Promise<boolean> {
-  const s = useEditor.getState();
-  if (s.docId !== owner.docId || s.pageId !== owner.pageId || !canSnapshot(owner)) return Promise.resolve(false);
+export async function snapshotWebFrame(owner: WebLive): Promise<boolean> {
+  const same = () => {
+    const s = useEditor.getState();
+    return s.docId === owner.docId && s.pageId === owner.pageId;
+  };
+  if (!same() || !canSnapshot(owner)) return false;
+  if (!(await waitSnapshotReady(owner, WEB_FRAME_SETTLE_MS))) {
+    if (same() && useWebFrame.getState().live?.generation === owner.generation) pushToast({ message: WEB_FRAME_SNAPSHOT_UNSETTLED, tone: "info", actions: [], duration: 5000, group: WEB_FRAME_TOAST_GROUP });
+    return false;
+  }
+  if (!same()) return false;
   return new Promise<boolean>((resolve) => {
     let done = false;
     const finish = (ok: boolean, late = false) => {
@@ -354,9 +399,30 @@ export function isWebFrameRoot(id: string): boolean {
   return !!s.doc && !!webFrameOf(pageRoots(s.doc, s.pageId).find((n) => n.id === id));
 }
 
+export const WEB_FRAME_LAYERS_NO_SESSION = "Importada desde la dirección del frame, sin tu sesión";
+export const WEB_FRAME_LAYERS_BUSY = "Espera a que la web termine de cargar para convertirla en capas";
+
 /**
- * «Reproducir en el lienzo»: la importación de siempre (capas editables, Chrome aislado sin sesión) con la dirección
- * y el dispositivo del frame; el resultado se coloca a su derecha. Dos pasos de deshacer: importar y colocar.
+ * Con este frame vivo, ¿por qué no se puede convertir ahora (cargando, navegando, capturando, DevTools, saliendo, en
+ * otra página)? null si se puede o si el frame no está vivo (entonces va por la importación aislada).
+ */
+export function webLayersBusy(id: string): string | null {
+  const live = useWebFrame.getState().live;
+  if (!live || live.rootId !== id) return null;
+  const s = useEditor.getState();
+  if (live.exiting || s.docId !== live.docId || s.pageId !== live.pageId || !canSnapshot(live)) return WEB_FRAME_LAYERS_BUSY;
+  return null;
+}
+
+/** Plazo máximo con «Convirtiendo…» en la toma desde la web viva. */
+export const WEB_FRAME_LAYERS_MS = 30_000;
+export const WEB_FRAME_LAYERS_HINT = "Para convertir justo lo que ves (con sesión iniciada), abre la web con «Interactuar» y pulsa «Capas».";
+
+/**
+ * «Convertir en capas». Con la web viva en la vista integrada se toma lo visible de esa misma página (la sesión, la
+ * navegación y el estado de la persona) como capas editables, la página entera como «Importar página entera» del lateral, y se coloca a la derecha del frame. Sin web viva, la
+ * importación de siempre (Chrome aislado sin sesión) con la dirección y el dispositivo del frame; el resultado se
+ * coloca a su derecha. Dos pasos de deshacer: importar y colocar.
  */
 export function reproduceWebFrame(id: string): boolean {
   const s = useEditor.getState();
@@ -367,30 +433,41 @@ export function reproduceWebFrame(id: string): boolean {
     pushToast({ message: WEB_FRAME_OFFLINE, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
     return false;
   }
+  const live = useWebFrame.getState().live;
+  // Con este frame vivo nunca se cae a la importación aislada: daría la página sin sesión o una ruta anterior.
+  const busy = webLayersBusy(id);
+  if (busy) {
+    pushToast({ message: busy, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
+    return false;
+  }
+  if (live && live.rootId === id) {
+    useWebFrame.setState({ importing: id });
+    // Una toma incierta se reconcilia en el lateral sin cerrar su espera: el botón no queda bloqueado más del plazo.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => { clearTimeout(timer); if (useWebFrame.getState().importing === id) useWebFrame.setState({ importing: null }); };
+    timer = setTimeout(done, WEB_FRAME_LAYERS_MS);
+    const from = { docId: s.docId, page: s.pageId };
+    const chosen = s.selection.join();
+    const place = besideFrame(node);
+    const settled = (ok: boolean, rootId?: string) => {
+      done();
+      if (ok && rootId) placeBeside(id, rootId, place, from, chosen);
+    };
+    if (!takeCapture("page", undefined, undefined, { layers: true, settled })) done();
+    return useWebFrame.getState().importing === id;
+  }
   useWebFrame.setState({ importing: id });
   // El resultado se coloca en la página donde se pidió, aunque la persona ya mire otra; allí ni se elige ni se encuadra nada.
   const from = { docId: s.docId, page: s.pageId };
   const chosen = s.selection.join();
   const handle = importWeb({ url: web.url, device: web.device }, () => {});
-  const place = { x: (typeof node.x === "number" ? node.x : 0) + (typeof node.width === "number" ? node.width : 0) + 80, y: typeof node.y === "number" ? node.y : 0 };
+  const place = besideFrame(node);
   handle.promise.then(
     (result) => {
       useWebFrame.setState({ importing: null });
-      pushToast({ message: `Web reproducida en el lienzo · ${result.nodes === 1 ? "1 capa" : `${result.nodes} capas`}`, tone: "info", actions: [], duration: 4000, group: WEB_FRAME_TOAST_GROUP });
-      whenPresent(result.id, () => {
-        // Si otra persona ya la movió de página o la metió en un frame, el servidor rechaza la colocación.
-        const op = { op: "update", id: result.id, props: place, expectedPage: from.page, expectedParent: null } as never;
-        // Se elige y se encuadra con la colocación confirmada, y solo si la persona sigue donde lo pidió, sin otra
-        // selección ni nada a medio escribir. Rechazada o sin respuesta, la web queda donde llegó y no se toca la vista.
-        sendConfirmedOps({ docId: from.docId, page: from.page, ops: [op], intent: "Colocar web reproducida" }).then(() => {
-          whenPresent(result.id, () => {
-            const st = useEditor.getState();
-            if (st.pageId !== from.page || st.selection.join() !== chosen || isBusyEditing(st)) return;
-            st.setSelection([result.id]);
-            st.requestFit([id, result.id]);
-          }, from, true, (found) => !found.parent && found.node.x === place.x && found.node.y === place.y);
-        }, () => {});
-      }, from, true);
+      const count = result.nodes === 1 ? "1 capa" : `${result.nodes} capas`;
+      pushToast({ message: `${WEB_FRAME_LAYERS_NO_SESSION} · ${count}`, hint: WEB_FRAME_LAYERS_HINT, tone: "info", actions: [], duration: 7000, group: WEB_FRAME_TOAST_GROUP });
+      placeBeside(id, result.id, place, from, chosen);
     },
     (err: unknown) => {
       useWebFrame.setState({ importing: null });
@@ -400,6 +477,29 @@ export function reproduceWebFrame(id: string): boolean {
     },
   );
   return true;
+}
+
+/** A la derecha del frame web, alineada arriba, con 80 px de aire. */
+function besideFrame(node: JavNode): { x: number; y: number } {
+  return { x: (typeof node.x === "number" ? node.x : 0) + (typeof node.width === "number" ? node.width : 0) + 80, y: typeof node.y === "number" ? node.y : 0 };
+}
+
+/** Coloca la raíz convertida junto a su frame web (un paso de deshacer propio). */
+function placeBeside(frameId: string, rootId: string, place: { x: number; y: number }, from: { docId: string; page: string }, chosen: string): void {
+  whenPresent(rootId, () => {
+    // Si otra persona ya la movió de página o la metió en un frame, el servidor rechaza la colocación.
+    const op = { op: "update", id: rootId, props: place, expectedPage: from.page, expectedParent: null } as never;
+    // Se elige y se encuadra con la colocación confirmada, y solo si la persona sigue donde lo pidió, sin otra
+    // selección ni nada a medio escribir. Rechazada o sin respuesta, la web queda donde llegó y no se toca la vista.
+    sendConfirmedOps({ docId: from.docId, page: from.page, ops: [op], intent: "Colocar web reproducida" }).then(() => {
+      whenPresent(rootId, () => {
+        const st = useEditor.getState();
+        if (st.pageId !== from.page || (st.selection.join() !== chosen && st.selection.join() !== rootId) || isBusyEditing(st)) return;
+        st.setSelection([rootId]);
+        st.requestFit([frameId, rootId]);
+      }, from, true, (found) => !found.parent && found.node.x === place.x && found.node.y === place.y);
+    }, () => {});
+  }, from, true);
 }
 
 /** Texto, trazado, vista previa de un gesto o un campo con foco: cambiar la selección o la cámara lo interrumpiría. */
