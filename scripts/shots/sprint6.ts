@@ -682,6 +682,23 @@ export function statesSprint6(ctx: S6Ctx): Record<string, S6State> {
       await press(p, "Escape");
     }),
 
+    "s6-doc-same-name": layerState("Documentos con el mismo nombre muestran el archivo y abren la copia elegida", async (p) => {
+      const name = "S6 Proyecto";
+      const first = await createMarkDoc(p, name);
+      const second = await createMarkDoc(p, name);
+      const savedFile = (id: string) => `document.querySelector('.jav-topbar [role=status]')?.title.startsWith(${JSON.stringify(id + ".jav")})`;
+      await until(p, savedFile(second), 8000, "archivo de la segunda copia");
+      await openMenu(p);
+      const rows = (await menuItems(p)).filter(item => item.role === "menuitemradio");
+      for (const id of [first, second]) {
+        expect("s6-doc-same-name", rows.some(row => row.text.includes(name) && row.text.includes(id + ".jav")), "falta " + id);
+      }
+      await shotAs(p, "s6-doc-same-name-menu");
+      await p.eval(`[...${menuOpen}.querySelectorAll('[role=menuitemradio]')].find(b => b.textContent.includes(${JSON.stringify(first + ".jav")})).click()`);
+      await until(p, savedFile(first), 8000, "archivo de la primera copia");
+      expect("s6-doc-same-name", (await list()).active === first, "la primera copia debe quedar activa");
+    }),
+
     "s6-doc-delete-cancel": {
       about: "Sprint 6 · Borrar…: alertdialog con «Cancelar» enfocado, Tab/Shift+Tab atrapados, Esc y Cancelar no borran nada (lista y activo iguales) y devuelven el foco",
       timeout: 60_000,

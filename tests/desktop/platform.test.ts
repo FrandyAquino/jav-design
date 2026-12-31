@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
-import { readJavFile } from "../../desktop/files.ts";
+import { localDocumentId, readJavFile } from "../../desktop/files.ts";
 import { menuTemplate, type MenuActions } from "../../desktop/menu.ts";
 import { classifyUrl, safeDownloadName } from "../../desktop/navigation.ts";
 import {
@@ -89,6 +89,12 @@ describe("menú por plataforma", () => {
   const roles = (t: ReturnType<typeof menuTemplate>): string[] =>
     t.flatMap((m) => [m.role ?? "", ...(Array.isArray(m.submenu) ? m.submenu.map((i) => String(i.role ?? i.label ?? "")) : [])]);
 
+  it("ofrece importar desde desarrollo solo con la carpeta disponible", () => {
+    const item = "Importar desde desarrollo…";
+    assert.ok(!roles(menuTemplate("darwin", false, actions)).includes(item));
+    assert.ok(roles(menuTemplate("darwin", false, { ...actions, importFromDevelopment: noop })).includes(item));
+  });
+
   it("macOS conserva el menú de la app; Windows/Linux sin roles solo de macOS y con Salir en Archivo", () => {
     const mac = menuTemplate("darwin", false, actions);
     assert.equal(mac[0]!.label, "Jav Design");
@@ -138,6 +144,32 @@ describe("navegación y snapshots", () => {
 });
 
 describe("leer un .jav entregado por el sistema", () => {
+  it("reabre el proyecto local por id sin confundirlo con copias de otro espacio", async () => {
+    const root = await mkdtemp(join(tmpdir(), "jav-reopen-"));
+    try {
+      const dir = join(root, "projects");
+      await mkdir(dir);
+      for (const path of [join(dir, "demo-2.jav"), join(root, "demo-2.jav"), join(dir, "Mi boceto.jav")]) {
+        await writeFile(path, "{}");
+      }
+      assert.equal(await localDocumentId(join(dir, "demo-2.jav"), dir), "demo-2");
+      const upper = join(dir, "DEMO-2.JAV");
+      try {
+        await writeFile(upper, "otra copia", { flag: "wx" });
+        assert.equal(await localDocumentId(upper, dir), null);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        assert.equal(await localDocumentId(upper, dir), "demo-2");
+      }
+      assert.equal(await localDocumentId(join(root, "demo-2.jav"), dir), null);
+      assert.equal(await localDocumentId(join(dir, "Mi boceto.jav"), dir), null);
+      await symlink(join(root, "demo-2.jav"), join(dir, "link.jav"));
+      await assert.rejects(localDocumentId(join(dir, "link.jav"), dir), /no es un archivo/);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it("regular sí; enlace, carpeta, extensión ajena y > 20 MB no", async () => {
     const dir = await mkdtemp(join(tmpdir(), "jav-desktop-"));
     try {

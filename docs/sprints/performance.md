@@ -112,11 +112,13 @@ Durante la entrada se conservan las referencias de las fuentes y la promesa `doc
 
 ## Guardado independiente al cerrar
 
-Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan el temporizador de 250 ms y comprueban el estado y el contenido real del archivo en ambos órdenes.
+Cada documento programa el autoguardado tras 250 ms de pausa. Si siguen llegando ediciones, a los dos segundos del primer cambio se encola la revisión actual. El plazo acota la espera para iniciar el trabajo, y el tiempo de escritura depende de la cola y del disco. El primer reloj que vence cancela ambos. También los cancelan el borrado, la creación de versiones y `flush()`.
+
+Si se edita el mismo documento durante una escritura, el estado sigue pendiente hasta que se publique la revisión nueva. Si ya venció su temporizador de autoguardado, `flush()` también espera esa escritura en cola. Las pruebas controlan ambos relojes y comprueban el archivo en disco y tras reabrirlo.
 
 `DocStore.flush()` recoge los documentos pendientes al empezar, espera los borrados y las escrituras en curso y respeta la cola propia de cada documento. Guarda hasta dos documentos independientes por tanda para acotar la memoria y solapar esperas de disco. Espera también la escritura del estado de navegación. Si falla una publicación, devuelve un `AggregateError` con los identificadores y causas después de atender los demás archivos. Una escritura fallida conserva la edición pendiente. Reintentar vuelve a guardar esa revisión, sin ejecutar operaciones de nuevo.
 
-El servidor espera la finalización tanto de `store.flush()` como de `agents.save()`. Informa de cada rama rechazada y sale con código 1 si falló alguna. Esto protege los demás proyectos. El archivo que no se pudo escribir aún puede perder sus cambios en memoria al salir. Las pruebas de `tests/server/storage/documents.test.ts` cubren fallos múltiples, borrado, espera de escritura y edición durante el guardado. Para las pruebas de cierre en proceso y conflicto externo, consultar `docs/audit/benchmarks/README.md`.
+En escritorio, antes de apagar el servidor propio, Electron solicita `flushForQuit()` por IPC y permite cancelar la salida si hay problemas. Una segunda pasada recoge las ediciones intercaladas durante la primera. Si todavía quedan cambios, el resultado `busy` distingue la actividad en curso de un error de escritura. Al apagarse, el servidor espera la finalización tanto de `store.flush()` como de `agents.save()`. Informa de cada rama rechazada y sale con código 1 si falló alguna. Una salida forzada aún puede perder cambios en memoria. Las pruebas de `tests/server/storage/documents.test.ts` cubren fallos múltiples, borrado, espera de escritura y edición durante el guardado. Para las pruebas de cierre en proceso y conflicto externo, consultar `docs/audit/benchmarks/README.md`.
 
 ## Apertura del navegador integrado
 

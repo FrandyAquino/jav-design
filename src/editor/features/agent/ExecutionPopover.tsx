@@ -57,8 +57,6 @@ export interface ExecutionPopoverProps {
   showErrors: boolean;
   /** Enter en un campo de «Avanzado»: lanzar. */
   onSubmit: () => void;
-  /** Hay una conversación abierta: el grupo siempre es una conversación nueva, así que el botón la empieza. */
-  onFresh?: () => void;
 }
 
 /**
@@ -67,17 +65,16 @@ export interface ExecutionPopoverProps {
  * Lo manual (dónde, partes, direcciones, modelo por agente) vive en «Avanzado».
  */
 export function ExecutionPopover(props: ExecutionPopoverProps) {
-  const { draft, onFresh } = props;
+  const { draft } = props;
   const active = !isSingle(draft);
   const summary = executionSummary(draft);
   const n = draft.rows.length;
   const label = active ? `Ejecución: ${summary}` : "Ejecución: un agente";
-  const pill = (open: boolean, onClick?: () => void, fresh = false) => (
+  const pill = (open: boolean) => (
     <button
       type="button"
-      aria-label={fresh ? "Varios agentes: empezar una conversación nueva" : label}
-      data-tip={fresh ? "Varios agentes: empieza una conversación nueva" : active ? summary : "Agentes en paralelo y variaciones"}
-      onClick={onClick}
+      aria-label={label}
+      data-tip={active ? summary : "Agentes en paralelo y variaciones"}
       data-active={active || undefined}
       data-state={open ? "open" : "closed"}
       className="jav-composer-tool"
@@ -86,9 +83,6 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
       {active && <span className="tabular-nums">{n}</span>}
     </button>
   );
-
-  // Con una conversación abierta no hay nada que configurar aquí: empieza una nueva con el grupo.
-  if (onFresh) return pill(false, onFresh, true);
 
   return (
     <div className="shrink-0">
@@ -99,7 +93,7 @@ export function ExecutionPopover(props: ExecutionPopoverProps) {
         role="dialog"
         label="Ejecución"
         className="jav-agent-menu jav-execution-popover w-[320px] max-w-[calc(100vw-16px)] max-h-[min(620px,80vh)] overflow-y-auto"
-        trigger={(open) => pill(open)}
+        trigger={pill}
       >
         {(close) => <ExecutionBody {...props} close={close} />}
       </Popover>

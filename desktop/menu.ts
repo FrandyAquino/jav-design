@@ -22,6 +22,7 @@ export interface MenuActions {
   closeTab: () => void;
   /** Solo Nightly: Archivo › «Importar desde Jav Design…» (lee la carpeta de producción, nunca escribe en ella). */
   importFromProduction?: () => void;
+  importFromDevelopment?: () => void;
 }
 
 /** `appName`: nombre del canal (`desktop/channel.ts`) en el menú de la app y «Acerca de». */
@@ -58,6 +59,7 @@ export function menuTemplate(platform: NodeJS.Platform, dev: boolean, actions: M
         { label: "Nuevo documento", accelerator: "CmdOrCtrl+N", click: actions.newDocument },
         { label: "Abrir…", accelerator: "CmdOrCtrl+O", click: actions.open },
         ...(actions.importFromProduction ? [{ label: "Importar desde Jav Design…", click: actions.importFromProduction }] : []),
+        ...(actions.importFromDevelopment ? [{ label: "Importar desde desarrollo…", click: actions.importFromDevelopment }] : []),
         { label: "Importar web…", click: actions.importWeb },
         // Sin acción, sin entrada: nunca un elemento de menú que no hace nada.
         ...(actions.captureWeb ? [{ label: "Capturar web…", click: actions.captureWeb }] : []),

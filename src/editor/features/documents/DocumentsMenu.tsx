@@ -1,5 +1,5 @@
 import { AppWindow, Check, ChevronDown, Copy, Download, FileUp, Globe, Loader2, PencilLine, Trash2 } from "lucide-react";
-import { useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useMemo, useRef, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { openDocument } from "../../services/net.ts";
 import { duplicateDocument, getDocumentsUi, openDeleteDocument, openRenameDocument, subscribeDocumentsUi } from "../../state/documents.ts";
 import { downloadDocument } from "../../state/downloadDocument.ts";
@@ -50,6 +50,14 @@ function Action({ icon, label, tip, blocked, danger, onRun }: { icon: ReactNode;
 export function DocumentsMenu() {
   const docId = useEditor((s) => s.docId);
   const documents = useEditor((s) => s.documents);
+  const repeated = useMemo(() => {
+    const seen = new Set<string>(), duplicates = new Set<string>();
+    for (const { name } of documents) {
+      if (seen.has(name)) duplicates.add(name);
+      seen.add(name);
+    }
+    return duplicates;
+  }, [documents]);
   const connected = useEditor((s) => s.connected);
   const currentName = documents.find((d) => d.id === docId)?.name ?? "Sin documento";
   const hasCurrent = documents.some((d) => d.id === docId);
@@ -73,7 +81,7 @@ export function DocumentsMenu() {
         className="jav-documents-popover w-[260px] max-w-[calc(100vw-16px)]"
         trigger={() => (
           <button
-            data-tip={currentName}
+            data-tip={hasCurrent ? `${currentName} · ${docId}.jav` : currentName}
             aria-label={`Documento: ${currentName}`}
             className="jav-inset flex h-8 max-w-full items-center gap-1.5 rounded-[9px] bg-[var(--shell-ground)] px-2.5 text-[13px] font-semibold text-[var(--shell-ink)] outline-offset-2"
           >
@@ -91,7 +99,7 @@ export function DocumentsMenu() {
                   key={d.id}
                   role="menuitemradio"
                   aria-checked={d.id === docId}
-                  data-tip={d.name}
+                  data-tip={`${d.name} · ${d.id}.jav`}
                   onClick={() => {
                     if (d.id !== docId) openDocument(d.id);
                     close();
@@ -99,6 +107,7 @@ export function DocumentsMenu() {
                   className={`${ITEM} ${d.id === docId ? "bg-panel-hi text-fg" : "text-fg hover:bg-field"}`}
                 >
                   <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                  {repeated.has(d.name) && <span className="max-w-1/2 truncate text-muted-hi" dir="rtl">{d.id}.jav</span>}
                   {d.id === docId && <Check size={14} className="shrink-0 text-accent-soft" />}
                 </button>
               ))}

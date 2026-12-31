@@ -1,4 +1,4 @@
-import { ArrowUp, Camera, ChevronDown, Crosshair, Eye, FlaskConical, ListChecks, LoaderCircle, LockOpen, RefreshCw, Square, UsersRound, WifiOff, X, type LucideIcon } from "lucide-react";
+import { ArrowUp, ChevronDown, Crosshair, Eye, FlaskConical, Frame, Layers, ListChecks, LoaderCircle, LockOpen, RefreshCw, Square, UsersRound, WifiOff, X, type LucideIcon } from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isCliProvider, MAX_ATTACHMENTS, type ChatItem } from "../../../core/agents/chat.ts";
 import type { AgentSettings } from "../../../core/agents/settings.ts";
@@ -26,7 +26,10 @@ import { typeDraft } from "./mentions.ts";
 import { useParallelIntent } from "./useParallelIntent.ts";
 import type { ComposerThread } from './composerThread.ts';
 import { DeliveryNotice } from './DeliveryNotice.tsx';
-import { selectionChipContext } from "./emptyChatModel.ts";
+import { layerName } from "../../lib/doc.ts";
+import { findResolvedInEditor } from "../../lib/documentLookup.ts";
+import { LayerTypeIcon } from "../layers/LayerTypeIcon.tsx";
+import { omitSelection } from "./selectionOmissions.ts";
 import { runQueueOperation, useQueueOperations } from './queueRecovery.ts';
 import { HISTORY_IDLE, historyKey, historyStep, sentHistory, type HistoryState } from "./composerHistory.ts";
 
@@ -42,8 +45,7 @@ export const Composer = memo(function Composer({
   multi,
   setMulti,
   focusKey,
-  enterMultiKey,
-  onFreshMulti,
+  globalPrefs,
   onMoveToNew,
 }: {
   thread: ComposerThread | undefined;
@@ -54,12 +56,10 @@ export const Composer = memo(function Composer({
   setMulti: (draft: LaunchDraft | null) => void;
   /** Cambia cuando alguien de fuera abre el lanzador (p. ej. «Pedir variantes…» del menú contextual): foco al texto. */
   focusKey?: number;
-  /** Cambia cuando hay que abrir el lanzador en una conversación nueva (botón «Agentes» con un hilo abierto). */
-  enterMultiKey?: number;
+  /** Los interruptores de «+» leen el ajuste guardado, aunque el borrador omita la selección actual. */
+  globalPrefs: Prefs;
   /** Lleva este borrador (texto, imágenes y skill) a una conversación nueva (lo pedido en paralelo desde un hilo abierto). */
   onMoveToNew?: () => void;
-  /** Empieza una conversación nueva y pide abrir el lanzador (la vive `AgentChat`). */
-  onFreshMulti?: () => void;
 }) {
   const text = useTray((s) => s.draft);
   const providers = useEditor((s) => s.providers);
@@ -90,19 +90,7 @@ export const Composer = memo(function Composer({
   const review = critic || readOnly ? 0 : prefs.review;
   const route = reviewRoute(provider, settings, providers, review, { grouped: !!thread?.group, critic });
 
-  const group = useGroupLaunch({ multi, setMulti, thread, prefs, setPrefs, provider, settings, text, uploading, images: tray.length, focus: () => input.current?.focus() });
-  const { blocker } = group;
-  // Lanzador pedido desde una conversación abierta: se abre en cuanto el compositor ya no tiene hilo.
-  const enterRef = useRef(group.enter);
-  enterRef.current = group.enter;
-  // Cada petición se atiende una vez: volver luego a «Nueva conversación» no debe reabrir el lanzador.
-  const handledMultiKey = useRef(enterMultiKey ?? 0);
-  useEffect(() => {
-    if (!enterMultiKey || enterMultiKey === handledMultiKey.current || thread) return;
-    handledMultiKey.current = enterMultiKey;
-    enterRef.current();
-  }, [enterMultiKey, thread]);
-  const enterMulti = () => (thread ? onFreshMulti?.() : group.enter());
+  const group = useGroupLaunch({ multi, setMulti, prefs, setPrefs, provider, settings, text, uploading, images: tray.length, focus: () => input.current?.focus() });
   const send = useComposerSend({
     thread, prefs, multi, group, settings: route.settings, available: route.available && !inspection, review, selected: selection.length, input,
     onSent: () => {
@@ -110,7 +98,7 @@ export const Composer = memo(function Composer({
       history.current = { ...HISTORY_IDLE, shown: "" };
     },
   });
-  const { state, running } = send;
+  const { state, running, launchBlocker: blocker } = send;
   const slash = useSlashMenu({ text, group: !!multi, input, onPick: send.pickSkill });
   const mention = useMentionMenu({ text, input, blocked: slash.open });
   const connected = slash.connected;
@@ -158,7 +146,8 @@ export const Composer = memo(function Composer({
   const g = thread?.group;
   const iterateOn = g?.mode === "variants" && g.variant?.picked?.zoneId === g.zoneId ? g.variant.sourceName : null;
 
-  const selected = useMemo(() => selectionChipContext(doc, selection), [doc, selection]);
+  const selected = useMemo(() => doc && selection.length === 1 ? findResolvedInEditor(doc, selection[0]!) : null, [doc, selection]);
+  const selectionLabel = selection.length > 1 ? `${selection.length} nodos` : selected ? layerName(selected) : null;
   // El plan solo tiene sentido si el agente puede cambiar algo: ni en Solo lectura ni con el Crítico.
   const planAvailable = planAllowed(settings, prefs.role);
   const planOn = planAvailable && settings.plan && !multi;
@@ -187,7 +176,9 @@ export const Composer = memo(function Composer({
 
   const focusInput = () => requestAnimationFrame(() => input.current?.focus());
   const chips: ReactNode[] = [];
-  if (parallel.applied) {
+  if (thread && multi) {
+    chips.push(<ModeChip key="parallel" icon={UsersRound} tone="accent" label={multi.team ? "Nuevo equipo al enviar" : "Nuevo grupo al enviar"} remove="Volver al agente actual" onRemove={() => group.exit()} />);
+  } else if (parallel.applied) {
     chips.push(<ModeChip key="parallel" icon={UsersRound} tone="accent" label={parallel.applied} remove="Hacerlo con un solo agente" onRemove={() => { parallel.dismiss(); focusInput(); }} />);
   } else if (parallel.offer && (!parallel.offer.move || onMoveToNew)) {
     const { label, move } = parallel.offer;
@@ -212,19 +203,29 @@ export const Composer = memo(function Composer({
       </span>,
     );
   }
-  if (selected.count > 0 && prefs.withSelection && !deck) {
+  if (doc && selectionLabel && prefs.withSelection && !deck) {
     const shot = send.capture.capture && !multi;
+    const captureHint = send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : shot ? CAPTURE_TEXT.chipTip : "La selección viaja como contexto";
+    const description = `${selectionLabel} · ${captureHint}`;
     chips.push(
-      <span key="selection" className="jav-composer-chip" data-tip={send.capture.noRoom && !multi ? CAPTURE_TEXT.noRoom : shot ? CAPTURE_TEXT.chipTip : "La selección viaja como contexto"}>
-        {shot ? <Camera size={12} aria-hidden /> : <Crosshair size={12} aria-hidden />}
-        <span className="truncate">
-          {selected.names.join(", ")}
-          {selected.count > 2 && <span className="text-muted"> +{selected.count - 2}</span>}
+      <span key="selection" className="jav-composer-chip jav-selection-tag" data-tip={description}>
+        <span className="jav-selection-symbol" aria-hidden>
+          {!selected ? <Layers size={13} /> : selected.type === "frame" ? <Frame size={13} /> : <LayerTypeIcon node={selected} size={13} />}
         </span>
-        <button type="button" data-tip="No enviar la selección" aria-label="No enviar la selección como contexto" onClick={() => { setPrefs({ withSelection: false }); focusInput(); }} className="jav-composer-chip-remove">
-          <X size={11} aria-hidden />
+        <span className="truncate">{selectionLabel}</span>
+        <button type="button" className="jav-selection-remove" aria-label="No enviar la selección como contexto" aria-description={description}
+          data-tip={`Quitar ${selectionLabel} del mensaje`} onClick={() => { omitSelection(trayKey, true); focusInput(); }}>
+          <X size={13} aria-hidden />
         </button>
       </span>,
+    );
+  } else if (thread && !inspection && doc && selectionLabel && !globalPrefs.withSelection && !deck) {
+    chips.push(
+      <button key="selection" type="button" className="jav-composer-chip jav-composer-chip-action"
+        data-tip="Volver a incluir la selección en este chat y los siguientes" onClick={() => { setPrefs({ withSelection: true }); focusInput(); }}>
+        <Crosshair size={12} aria-hidden />
+        <span className="truncate">Activar selección · {selectionLabel}</span>
+      </button>,
     );
   }
 
@@ -233,7 +234,7 @@ export const Composer = memo(function Composer({
   return (
     <div className="jav-composer-dock">
       <DeliveryNotice tray={trayKey} />
-      {thread && !multi && (
+      {thread && (
         <QueueList
           thread={thread}
           providers={providers}
@@ -327,7 +328,7 @@ export const Composer = memo(function Composer({
         {problem && <p id="composer-problem" role="status" className="jav-composer-problem">{!connected && <WifiOff size={12} aria-hidden />}{problem}</p>}
         <div className="jav-composer-actions">
           <ComposerPlusMenu
-            prefs={prefs}
+            prefs={globalPrefs}
             setPrefs={setPrefs}
             full={full}
             deck={deck}
@@ -407,14 +408,13 @@ export const Composer = memo(function Composer({
               teamProblem={group.teamProblem}
               showErrors={group.showErrors}
               onSubmit={send.launch}
-              onFresh={thread ? enterMulti : undefined}
             />
           )}
           <span className="sr-only" aria-live="polite">{notice}</span>
 
           {/* Trabajando: Detener siempre; Enviar al lado en cuanto hay algo que poner en cola ([■] [↑]). */}
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
-            {thread && running && !multi && (
+            {thread && running && (
               <button
                 type="button"
                 data-tip="Detener"

@@ -7,10 +7,30 @@
  * alguien cambia el archivo por un enlace entre medias, no se lee. En Windows `ino` es el FileId de NTFS.
  */
 import { constants } from "node:fs";
-import { lstat, open } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { DOCUMENT_FILE_ID_RE } from "../src/core/model/documentName.ts";
 import { hasJavExt } from "./platform.ts";
 
 export const MAX_IMPORT = 20 * 1024 * 1024;
+
+/** Solo el servidor propio conoce esta carpeta. Una copia externa con el mismo nombre sigue siendo una importación. */
+export async function localDocumentId(path: string, docsDir: string): Promise<string | null> {
+  if (!hasJavExt(path)) return null;
+  const name = basename(path);
+  const id = name.slice(0, -4).toLowerCase();
+  if (!DOCUMENT_FILE_ID_RE.test(id)) return null;
+  const [folder, root] = await Promise.all([realpath(dirname(path)), realpath(docsDir)]);
+  if (folder !== root) return null;
+  const file = await lstat(path, { bigint: true });
+  if (!file.isFile()) throw new Error("no es un archivo .jav");
+  // En un volumen sensible a mayúsculas, Demo.JAV y demo.jav pueden ser dos archivos distintos.
+  if (name !== id + ".jav") {
+    const canonical = await lstat(join(root, id + ".jav"), { bigint: true }).catch(() => null);
+    if (!canonical?.isFile() || file.dev !== canonical.dev || file.ino !== canonical.ino) return null;
+  }
+  return id;
+}
 
 export async function readJavFile(path: string): Promise<string> {
   if (!hasJavExt(path)) throw new Error("no es un archivo .jav");
